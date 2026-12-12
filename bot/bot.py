@@ -1,0 +1,854 @@
+"""
+bot.py — "3D Hovli-Uy Konstruktori, Smeta va Kadastr Yordamchisi" Telegram boti.
+
+Python 3.11+, aiogram 3.x.
+
+Imkoniyatlar:
+  • /start — o'zbekcha salomlashuv va "🏠 3D Hovli-Uy Konstruktorini Ochish" (WebApp) tugmasi
+  • Mini App dan kelgan buyurtma va kadastr arizalarini (tg.sendData) ADMIN ga chiroyli formatda yuborish
+  • /admin — statistika, oxirgi buyurtmalar, barchaga xabar yuborish (rassilka)
+
+Muhim: Telegram qoidasiga ko'ra `Telegram.WebApp.sendData` faqat Mini App
+PASTKI (Reply) klaviatura tugmasi orqali ochilganda ishlaydi. Shu sababli
+asosiy tugma ReplyKeyboardMarkup + KeyboardButton(web_app=...) ko'rinishida.
+"""
+from __future__ import annotations
+
+import asyncio
+import html
+import json
+import logging
+from datetime import datetime, timedelta, timezone
+
+import aiosqlite
+from aiogram import BaseMiddleware, Bot, Dispatcher, F, Router
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.exceptions import (
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramRetryAfter,
+)
+from aiogram.filters import Command, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import (
+    BotCommand,
+    BotCommandScopeChat,
+    BotCommandScopeDefault,
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    MenuButtonDefault,
+    Message,
+    ReplyKeyboardMarkup,
+    TelegramObject,
+    WebAppInfo,
+)
+
+import config
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+log = logging.getLogger("hovli-bot")
+
+# O'zbekiston vaqti (UTC+5)
+TZ = timezone(timedelta(hours=5))
+
+BTN_OPEN = "🏠 3D Hovli-Uy Konstruktorini Ochish"
+BTN_CONTACT = "📞 Aloqa"
+BTN_KADASTR = "🏛 Kadastr ma'lumot"
+BTN_ABOUT = "ℹ️ Bot haqida"
+
+MATERIAL_NAMES = {
+    "gisht": "Pishgan g'isht",
+    "blok": "Shlakoblok",
+    "sement": "Sement M400 (50 kg)",
+    "qum": "Qum",
+    "shagal": "Shag'al",
+    "armatura": "Armatura Ø12",
+    "tom": "Tom yopish (profnastil)",
+    "yogoch": "Yog'och / taxta",
+    "deraza": "Deraza",
+    "eshik": "Eshik",
+    "metall": "Metall profil",
+    "darvoza": "Darvoza + kalitka",
+    "tandir": "Tandir",
+    "kochat": "Ko'chat",
+    "loy_gisht": "Xom (loy) g'isht",
+    "shifer": "Shifer",
+    "darvoza_yogoch": "Darvoza (o'ymakor yog'och)",
+    "darvoza_kovka": "Darvoza (temir kovka)",
+}
+
+
+# ======================================================================
+# Yordamchi funksiyalar
+# ======================================================================
+def now_local() -> datetime:
+    return datetime.now(TZ)
+
+
+def e(value) -> str:
+    """HTML uchun xavfsiz matn."""
+    return html.escape(str(value if value is not None else ""), quote=False)
+
+
+def fmt_num(value) -> str:
+    """12345678 -> '12 345 678'; 147.5 -> '147,5'."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return e(value)
+    if number.is_integer():
+        return f"{int(number):,}".replace(",", " ")
+    return f"{number:,.1f}".replace(",", " ").replace(".", ",")
+
+
+def fmt_money(value) -> str:
+    return f"{fmt_num(round(float(value or 0)))} so'm"
+
+
+def is_admin(user_id: int | None) -> bool:
+    return user_id is not None and user_id in config.ADMIN_IDS
+
+
+# ======================================================================
+# Ma'lumotlar bazasi (SQLite)
+# ======================================================================
+class Database:
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self.conn: aiosqlite.Connection | None = None
+
+    async def connect(self) -> None:
+        self.conn = await aiosqlite.connect(self.path)
+        self.conn.row_factory = aiosqlite.Row
+        await self.conn.executescript(
+            """
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS users (
+                user_id     INTEGER PRIMARY KEY,
+                username    TEXT,
+                full_name   TEXT,
+                joined_at   TEXT NOT NULL,
+                last_seen   TEXT NOT NULL,
+                is_blocked  INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS orders (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id     INTEGER NOT NULL,
+                order_type  TEXT NOT NULL,
+                name        TEXT,
+                phone       TEXT,
+                sotix       REAL,
+                total       INTEGER,
+                payload     TEXT NOT NULL,
+                created_at  TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
+            CREATE INDEX IF NOT EXISTS idx_users_joined ON users(joined_at);
+            """
+        )
+        await self.conn.commit()
+
+    async def close(self) -> None:
+        if self.conn:
+            await self.conn.close()
+
+    async def upsert_user(self, user_id: int, username: str | None, full_name: str) -> None:
+        ts = now_local().isoformat(timespec="seconds")
+        await self.conn.execute(
+            """
+            INSERT INTO users (user_id, username, full_name, joined_at, last_seen, is_blocked)
+            VALUES (?, ?, ?, ?, ?, 0)
+            ON CONFLICT(user_id) DO UPDATE SET
+                username = excluded.username,
+                full_name = excluded.full_name,
+                last_seen = excluded.last_seen,
+                is_blocked = 0
+            """,
+            (user_id, username, full_name, ts, ts),
+        )
+        await self.conn.commit()
+
+    async def set_blocked(self, user_id: int, blocked: bool = True) -> None:
+        await self.conn.execute("UPDATE users SET is_blocked = ? WHERE user_id = ?", (int(blocked), user_id))
+        await self.conn.commit()
+
+    async def add_order(self, user_id: int, data: dict) -> int:
+        cur = await self.conn.execute(
+            """
+            INSERT INTO orders (user_id, order_type, name, phone, sotix, total, payload, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                str(data.get("type", "order")),
+                str(data.get("name", ""))[:100],
+                str(data.get("phone", ""))[:30],
+                float(data.get("sotix") or 0),
+                int(round(float(data.get("total") or 0))),
+                json.dumps(data, ensure_ascii=False),
+                now_local().isoformat(timespec="seconds"),
+            ),
+        )
+        await self.conn.commit()
+        return cur.lastrowid
+
+    async def active_user_ids(self) -> list[int]:
+        async with self.conn.execute("SELECT user_id FROM users WHERE is_blocked = 0") as cur:
+            return [row["user_id"] for row in await cur.fetchall()]
+
+    async def _scalar(self, sql: str, params: tuple = ()) -> int:
+        async with self.conn.execute(sql, params) as cur:
+            row = await cur.fetchone()
+            return int(row[0] or 0) if row else 0
+
+    async def stats(self) -> dict:
+        today = now_local().date().isoformat()
+        week = (now_local() - timedelta(days=7)).isoformat(timespec="seconds")
+        return {
+            "users_total": await self._scalar("SELECT COUNT(*) FROM users"),
+            "users_active": await self._scalar("SELECT COUNT(*) FROM users WHERE is_blocked = 0"),
+            "users_blocked": await self._scalar("SELECT COUNT(*) FROM users WHERE is_blocked = 1"),
+            "users_today": await self._scalar("SELECT COUNT(*) FROM users WHERE substr(joined_at, 1, 10) = ?", (today,)),
+            "users_week": await self._scalar("SELECT COUNT(*) FROM users WHERE joined_at >= ?", (week,)),
+            "seen_today": await self._scalar("SELECT COUNT(*) FROM users WHERE substr(last_seen, 1, 10) = ?", (today,)),
+            "orders_total": await self._scalar("SELECT COUNT(*) FROM orders WHERE order_type = 'order'"),
+            "kadastr_total": await self._scalar("SELECT COUNT(*) FROM orders WHERE order_type = 'kadastr'"),
+            "orders_today": await self._scalar("SELECT COUNT(*) FROM orders WHERE substr(created_at, 1, 10) = ?", (today,)),
+            "orders_week": await self._scalar("SELECT COUNT(*) FROM orders WHERE created_at >= ?", (week,)),
+            "sum_total": await self._scalar("SELECT COALESCE(SUM(total), 0) FROM orders"),
+        }
+
+    async def get_order(self, order_id: int) -> aiosqlite.Row | None:
+        async with self.conn.execute(
+            "SELECT id, user_id, order_type, name, phone, sotix, total, payload, created_at FROM orders WHERE id = ?",
+            (order_id,),
+        ) as cur:
+            return await cur.fetchone()
+
+    async def last_orders(self, limit: int = 10) -> list[aiosqlite.Row]:
+        async with self.conn.execute(
+            "SELECT id, user_id, order_type, name, phone, sotix, total, created_at FROM orders ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ) as cur:
+            return list(await cur.fetchall())
+
+
+db = Database(config.DB_PATH)
+
+
+# ======================================================================
+# Klaviaturalar
+# ======================================================================
+def main_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=BTN_OPEN, web_app=WebAppInfo(url=config.WEBAPP_URL))],
+            [KeyboardButton(text=BTN_CONTACT), KeyboardButton(text=BTN_KADASTR)],
+            [KeyboardButton(text=BTN_ABOUT)],
+        ],
+        resize_keyboard=True,
+        is_persistent=True,
+        input_field_placeholder="Pastdagi tugma orqali 3D konstruktorni oching 👇",
+    )
+
+
+def project_url(data: dict, pdf: bool = False) -> str | None:
+    """Mijoz loyihasini aynan o'sha holatda ochadigan havola (Mini App ?s=...)."""
+    st = data.get("st")
+    if not isinstance(st, str) or not st or len(st) > 3000:
+        return None
+    if not all(ch.isalnum() or ch in "-_" for ch in st):
+        return None
+    base = config.WEBAPP_URL.split("#")[0].split("?")[0]
+    return f"{base}?s={st}" + ("&pdf=1" if pdf else "")
+
+
+def order_keyboard(data: dict, user_id: int | None) -> InlineKeyboardMarkup | None:
+    rows = []
+    url = project_url(data)
+    if url:
+        rows.append([InlineKeyboardButton(text="🏠 Mijoz loyihasini ochish (3D)", web_app=WebAppInfo(url=url))])
+        rows.append([InlineKeyboardButton(text="📄 PDF (brauzerda)", url=project_url(data, pdf=True))])
+    if user_id:
+        rows.append([InlineKeyboardButton(text="💬 Mijozga yozish", url=f"tg://user?id={user_id}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
+async def send_with_order_kb(bot: Bot, chat_id: int, text: str, data: dict, user_id: int) -> None:
+    """Mijoz profiliga havola maxfiylik sababli rad etilsa, tugmasiz qayta yuboradi."""
+    try:
+        await bot.send_message(chat_id, text, disable_web_page_preview=True, reply_markup=order_keyboard(data, user_id))
+    except TelegramBadRequest:
+        await bot.send_message(chat_id, text, disable_web_page_preview=True, reply_markup=order_keyboard(data, None))
+
+
+def admin_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="📊 Statistika", callback_data="adm:stats")],
+            [InlineKeyboardButton(text="📦 Oxirgi buyurtmalar", callback_data="adm:orders")],
+            [InlineKeyboardButton(text="📢 Barchaga xabar yuborish", callback_data="adm:broadcast")],
+            [InlineKeyboardButton(text="🔄 Yangilash", callback_data="adm:home")],
+        ]
+    )
+
+
+def back_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="⬅️ Admin panel", callback_data="adm:home")]]
+    )
+
+
+def confirm_broadcast_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ Ha, yuborish", callback_data="bc:yes"),
+                InlineKeyboardButton(text="❌ Bekor qilish", callback_data="bc:no"),
+            ]
+        ]
+    )
+
+
+# Fon vazifalari (garbage collector o'chirib yubormasligi uchun havola saqlanadi)
+_background_tasks: set[asyncio.Task] = set()
+
+
+class Broadcast(StatesGroup):
+    waiting_message = State()
+    confirm = State()
+
+
+# ======================================================================
+# Middleware: har bir foydalanuvchini bazaga yozib borish
+# ======================================================================
+class UserTrackingMiddleware(BaseMiddleware):
+    async def __call__(self, handler, event: TelegramObject, data: dict):
+        user = data.get("event_from_user")
+        chat = data.get("event_chat")
+        if user and not user.is_bot and (chat is None or chat.type == "private"):
+            try:
+                await db.upsert_user(user.id, user.username, user.full_name)
+            except Exception:  # baza xatosi botni to'xtatmasin
+                log.exception("Foydalanuvchini saqlashda xato")
+        return await handler(event, data)
+
+
+router = Router(name="main")
+router.message.filter(F.chat.type == "private")
+
+
+# ======================================================================
+# Foydalanuvchi handlerlari
+# ======================================================================
+WELCOME_TEXT = (
+    "Assalomu alaykum, <b>{name}</b>! 👋\n\n"
+    "🏡 <b>3D Hovli-Uy Konstruktori, Smeta va Kadastr Yordamchisi</b>ga xush kelibsiz!\n\n"
+    "Bu yerda siz:\n"
+    "📏 Yeringiz sotixi va o'lchamini kiritasiz (4, 5, 6, 8, 10 sotix yoki istalgan);\n"
+    "🏠 Uy, oshxona va tandirxona, molxona, naves, hammom, uzum ishkomini 3D da joylashtirasiz;\n"
+    "👁 Uy ichidagi xonalarni (planirovka) va 2D chizmani ko'rasiz;\n"
+    "🎨 Fasad, tom rangi va devor balandligini tanlaysiz;\n"
+    "💰 G'isht, sement, qum, armatura va boshqa materiallar smetasini so'mda olasiz;\n"
+    "📄 Chizma va smetani PDF qilib yuklab olasiz;\n"
+    "🏛 Kadastr va ruxsatnoma bo'yicha yo'l-yo'riq olasiz.\n\n"
+    "👇 Boshlash uchun pastdagi <b>«{btn}»</b> tugmasini bosing.\n\n"
+    "📞 Katta va individual loyihalar uchun: <b>{phone}</b>"
+)
+
+
+@router.message(CommandStart())
+async def cmd_start(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await message.answer(
+        WELCOME_TEXT.format(
+            name=e(message.from_user.first_name or "do'stim"),
+            btn=BTN_OPEN,
+            phone=e(config.PHONE_DISPLAY),
+        ),
+        reply_markup=main_keyboard(),
+    )
+
+
+@router.message(Command("help"))
+@router.message(F.text == BTN_ABOUT)
+async def cmd_help(message: Message) -> None:
+    await message.answer(
+        "ℹ️ <b>Bot qanday ishlaydi?</b>\n\n"
+        f"1️⃣ <b>«{BTN_OPEN}»</b> tugmasini bosing — 3D konstruktor ochiladi.\n"
+        "2️⃣ Yer sotixini tanlang, kerakli binolarni yoqing, rang va materiallarni tanlang.\n"
+        "3️⃣ «💰 Smeta» bo'limida xarajatlarni ko'ring, bozor narxlarini o'zgartiring.\n"
+        "4️⃣ «📝 Loyihaga buyurtma berish» tugmasi orqali ismingiz va telefoningizni yuboring — "
+        "mutaxassisimiz siz bilan bog'lanadi.\n\n"
+        "⚠️ Buyurtma yuborish uchun konstruktorni aynan shu <b>pastki tugma</b> orqali oching.\n\n"
+        f"📞 Aloqa: <b>{e(config.PHONE_DISPLAY)}</b> ({e(config.PHONE_TEL)})",
+        reply_markup=main_keyboard(),
+    )
+
+
+@router.message(F.text == BTN_CONTACT)
+@router.message(Command("contact"))
+async def cmd_contact(message: Message) -> None:
+    await message.answer(
+        "📞 <b>Katta va individual loyihalar uchun bog'lanish</b>\n\n"
+        "Katta loyihalar, individual 3D dizayn va to'liq chizmalar bo'yicha bizga murojaat qiling!\n\n"
+        f"☎️ Telefon: <b>{e(config.PHONE_DISPLAY)}</b>\n"
+        f"📲 Qo'ng'iroq uchun: {e(config.PHONE_TEL)}\n\n"
+        "Yoki 3D konstruktor ichidagi «📝 Loyihaga buyurtma berish» tugmasi orqali ariza qoldiring.",
+        reply_markup=main_keyboard(),
+    )
+
+
+@router.message(F.text == BTN_KADASTR)
+@router.message(Command("kadastr"))
+async def cmd_kadastr(message: Message) -> None:
+    await message.answer(
+        "🏛 <b>Kadastr va rasmiy hujjatlar</b>\n\n"
+        "1️⃣ <b>Qurilishdan oldin</b> tuman (shahar) qurilish va arxitektura bo'limidan "
+        "<b>APZ</b> (arxitektura-rejalashtirish topshirig'i) va qurilishga ruxsatnoma oling. "
+        "Ariza <b>my.gov.uz</b> orqali ham beriladi.\n"
+        "2️⃣ Uy va qo'shimcha binolar (molxona, oshxona) uchun <b>muhrli loyiha</b> tayyorlating.\n"
+        "3️⃣ Qurilish tugagach, <b>DXM</b> (Davlat xizmatlari markazi) yoki <b>my.gov.uz</b> orqali "
+        "binolarni kadastrga kiritib, <b>kadastr pasporti</b>ni rasmiylashtiring.\n\n"
+        "⚠️ Ruxsatsiz qurilgan binolar kadastrga o'tkazilmaydi.\n\n"
+        "📑 Kadastrga o'tadigan rasmiy muhrli loyiha buyurtma qilish uchun konstruktordagi "
+        "«🏛 Kadastr» bo'limidan ariza yuboring yoki qo'ng'iroq qiling: "
+        f"<b>{e(config.PHONE_DISPLAY)}</b>",
+        reply_markup=main_keyboard(),
+    )
+
+
+# ----------------------------------------------------------------------
+# Mini App dan kelgan ma'lumot (tg.sendData)
+# ----------------------------------------------------------------------
+def format_order_for_admin(data: dict, message: Message, order_id: int) -> str:
+    user = message.from_user
+    is_kadastr = data.get("type") == "kadastr"
+    title = "🏛 <b>KADASTR LOYIHASI ARIZASI</b>" if is_kadastr else "🆕 <b>YANGI LOYIHA BUYURTMASI</b>"
+
+    tg_link = f'<a href="tg://user?id={user.id}">{e(user.full_name)}</a>'
+    if user.username:
+        tg_link += f" (@{e(user.username)})"
+
+    lines = [
+        f"{title}  #{order_id}",
+        "━━━━━━━━━━━━━━━━━━",
+        f"👤 <b>Mijoz:</b> {e(data.get('name'))}",
+        f"📱 <b>Telefon:</b> {e(data.get('phone'))}",
+        f"💬 <b>Telegram:</b> {tg_link}",
+        "━━━━━━━━━━━━━━━━━━",
+        f"📏 <b>Yer:</b> {fmt_num(data.get('sotix'))} sotix "
+        f"({fmt_num(data.get('width'))} × {fmt_num(data.get('depth'))} m)",
+    ]
+    if data.get("project"):
+        lines.append(f"📁 <b>Loyiha:</b> {e(data.get('project'))}")
+    if data.get("house_type"):
+        house = e(data.get("house_type"))
+        if data.get("bedrooms"):
+            house += f", {fmt_num(data.get('bedrooms'))} yotoqxona"
+        if data.get("house_area"):
+            house += f", {fmt_num(data.get('house_area'))} m²"
+        lines.append(f"🏠 <b>Asosiy uy:</b> {house}")
+
+    buildings = data.get("buildings") or []
+    if isinstance(buildings, list) and buildings:
+        lines.append("🏗 <b>Tanlangan binolar:</b>")
+        lines.extend(f"   • {e(b)}" for b in buildings[:12])
+
+    design = []
+    if data.get("facade"):
+        design.append(f"fasad — {e(data['facade'])}")
+    if data.get("roof"):
+        design.append(f"tom — {e(data['roof'])}")
+    if data.get("wall_height"):
+        design.append(f"devor — {fmt_num(data['wall_height'])} m")
+    if design:
+        lines.append("🎨 <b>Dizayn:</b> " + ", ".join(design))
+    if data.get("variants"):
+        lines.append(f"🧱 <b>Variantlar:</b> {e(data.get('variants'))}")
+
+    materials = data.get("materials") or {}
+    if isinstance(materials, dict) and materials:
+        lines.append("━━━━━━━━━━━━━━━━━━")
+        lines.append("🧱 <b>Materiallar:</b>")
+        for key, value in materials.items():
+            name = MATERIAL_NAMES.get(key, key)
+            if isinstance(value, (list, tuple)) and len(value) >= 2:
+                lines.append(f"   • {e(name)}: {fmt_num(value[0])} {e(value[1])}")
+            else:
+                lines.append(f"   • {e(name)}: {fmt_num(value)}")
+
+    lines.append("━━━━━━━━━━━━━━━━━━")
+    categories = data.get("categories") or []
+    if isinstance(categories, list) and categories:
+        lines.append("📋 <b>Smeta bo'limlari:</b>")
+        for item in categories[:6]:
+            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                lines.append(f"   • {e(item[0])}: {fmt_money(item[1])}")
+        lines.append(f"💰 <b>JAMI: {fmt_money(data.get('total'))}</b>")
+    else:
+        if data.get("materials_total") is not None:
+            lines.append(f"📦 Materiallar: {fmt_money(data.get('materials_total'))}")
+        if data.get("labor_total") is not None:
+            lines.append(f"👷 Ish haqi: {fmt_money(data.get('labor_total'))}")
+        if data.get("extra_total") is not None:
+            lines.append(f"🚚 Kutilmagan/transport: {fmt_money(data.get('extra_total'))}")
+        lines.append(f"💰 <b>JAMI (Korobka): {fmt_money(data.get('total'))}</b>")
+
+    if data.get("comment"):
+        lines.append("━━━━━━━━━━━━━━━━━━")
+        lines.append(f"📝 <b>Izoh:</b> {e(data.get('comment'))}")
+
+    lines.append(f"\n🕒 {now_local().strftime('%d.%m.%Y %H:%M')}")
+    text = "\n".join(lines)
+    return text[:4000]
+
+
+@router.message(F.web_app_data)
+async def on_webapp_data(message: Message, bot: Bot) -> None:
+    raw = message.web_app_data.data
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("JSON obyekt emas")
+    except (ValueError, json.JSONDecodeError):
+        log.warning("Noto'g'ri web_app_data: %r", raw[:200])
+        await message.answer(
+            "⚠️ Ma'lumotni o'qib bo'lmadi. Iltimos, qaytadan urinib ko'ring yoki "
+            f"<b>{e(config.PHONE_DISPLAY)}</b> raqamiga qo'ng'iroq qiling.",
+            reply_markup=main_keyboard(),
+        )
+        return
+
+    order_id = await db.add_order(message.from_user.id, data)
+    admin_text = format_order_for_admin(data, message, order_id)
+
+    delivered = 0
+    for admin_id in config.ADMIN_IDS:
+        try:
+            await send_with_order_kb(bot, admin_id, admin_text, data, message.from_user.id)
+            delivered += 1
+        except Exception:
+            log.exception("Buyurtmani adminga (%s) yuborib bo'lmadi", admin_id)
+
+    if delivered == 0:
+        log.error("Buyurtma #%s hech bir adminga yetkazilmadi! Admin botga /start bosganini tekshiring.", order_id)
+
+    is_kadastr = data.get("type") == "kadastr"
+    kind = "Kadastr loyihasi arizangiz" if is_kadastr else "Buyurtmangiz"
+    await message.answer(
+        f"✅ <b>{kind} qabul qilindi!</b> (№{order_id})\n\n"
+        f"👤 {e(data.get('name'))}, {e(data.get('phone'))}\n"
+        f"📏 {fmt_num(data.get('sotix'))} sotix · 💰 {fmt_money(data.get('total'))}\n\n"
+        "Mutaxassisimiz tez orada siz bilan bog'lanadi.\n"
+        f"Shoshilinch savollar uchun: 📞 <b>{e(config.PHONE_DISPLAY)}</b>",
+        reply_markup=main_keyboard(),
+    )
+
+
+# ======================================================================
+# Admin panel
+# ======================================================================
+admin_router = Router(name="admin")
+admin_router.message.filter(F.chat.type == "private", F.from_user.id.in_(config.ADMIN_IDS))
+admin_router.callback_query.filter(F.from_user.id.in_(config.ADMIN_IDS))
+
+
+async def admin_home_text() -> str:
+    s = await db.stats()
+    return (
+        "🛠 <b>Admin panel</b>\n\n"
+        f"👥 Foydalanuvchilar: <b>{fmt_num(s['users_total'])}</b>\n"
+        f"📦 Buyurtmalar: <b>{fmt_num(s['orders_total'])}</b> · 🏛 Kadastr: <b>{fmt_num(s['kadastr_total'])}</b>\n\n"
+        "Kerakli bo'limni tanlang:"
+    )
+
+
+@admin_router.message(Command("admin"))
+async def cmd_admin(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await message.answer(await admin_home_text(), reply_markup=admin_keyboard())
+
+
+@admin_router.callback_query(F.data == "adm:home")
+async def cb_admin_home(call: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    try:
+        await call.message.edit_text(await admin_home_text(), reply_markup=admin_keyboard())
+    except TelegramBadRequest:
+        pass  # matn o'zgarmagan
+    await call.answer()
+
+
+@admin_router.callback_query(F.data == "adm:stats")
+async def cb_stats(call: CallbackQuery) -> None:
+    s = await db.stats()
+    text = (
+        "📊 <b>Statistika</b>\n\n"
+        "<b>👥 Foydalanuvchilar</b>\n"
+        f"   • Jami: <b>{fmt_num(s['users_total'])}</b>\n"
+        f"   • Faol (botni bloklamagan): <b>{fmt_num(s['users_active'])}</b>\n"
+        f"   • Botni bloklagan: <b>{fmt_num(s['users_blocked'])}</b>\n"
+        f"   • Bugun qo'shilgan: <b>{fmt_num(s['users_today'])}</b>\n"
+        f"   • Oxirgi 7 kunda: <b>{fmt_num(s['users_week'])}</b>\n"
+        f"   • Bugun faol bo'lgan: <b>{fmt_num(s['seen_today'])}</b>\n\n"
+        "<b>📦 Arizalar</b>\n"
+        f"   • Loyiha buyurtmalari: <b>{fmt_num(s['orders_total'])}</b>\n"
+        f"   • Kadastr arizalari: <b>{fmt_num(s['kadastr_total'])}</b>\n"
+        f"   • Bugun: <b>{fmt_num(s['orders_today'])}</b>\n"
+        f"   • Oxirgi 7 kunda: <b>{fmt_num(s['orders_week'])}</b>\n"
+        f"   • Smetalar umumiy summasi: <b>{fmt_money(s['sum_total'])}</b>\n\n"
+        f"🕒 {now_local().strftime('%d.%m.%Y %H:%M')}"
+    )
+    try:
+        await call.message.edit_text(text, reply_markup=back_keyboard())
+    except TelegramBadRequest:
+        pass
+    await call.answer()
+
+
+@admin_router.callback_query(F.data == "adm:orders")
+async def cb_orders(call: CallbackQuery) -> None:
+    rows = await db.last_orders(10)
+    if not rows:
+        text = "📦 Hozircha buyurtmalar yo'q."
+    else:
+        parts = ["📦 <b>Oxirgi 10 ta ariza</b>\n"]
+        for r in rows:
+            icon = "🏛" if r["order_type"] == "kadastr" else "📝"
+            created = r["created_at"][:16].replace("T", " ")
+            parts.append(
+                f"{icon} <b>#{r['id']}</b> · {e(created)}\n"
+                f"   👤 {e(r['name'])} · 📱 {e(r['phone'])}\n"
+                f"   📏 {fmt_num(r['sotix'])} sotix · 💰 {fmt_money(r['total'])}\n"
+                f'   💬 <a href="tg://user?id={r["user_id"]}">Telegram profil</a> · 🔎 /order_{r["id"]}'
+            )
+        text = "\n".join(parts)
+    try:
+        await call.message.edit_text(text[:4000], reply_markup=back_keyboard(), disable_web_page_preview=True)
+    except TelegramBadRequest:
+        pass
+    await call.answer()
+
+
+@admin_router.message(F.text.regexp(r"^/order_(\d+)(@\w+)?$"))
+async def cmd_order_detail(message: Message) -> None:
+    order_id = int(message.text.split("_", 1)[1].split("@")[0])
+    row = await db.get_order(order_id)
+    if not row:
+        await message.answer(f"#{order_id} raqamli buyurtma topilmadi.")
+        return
+    try:
+        data = json.loads(row["payload"] or "{}")
+    except (TypeError, ValueError):
+        data = {}
+    lines = [
+        f"📝 <b>Buyurtma #{row['id']}</b> · {e(row['created_at'][:16].replace('T', ' '))}",
+        f"👤 {e(row['name'])} · 📱 {e(row['phone'])}",
+        f"📏 {fmt_num(row['sotix'])} sotix · 💰 {fmt_money(row['total'])}",
+    ]
+    if data.get("project"):
+        lines.append(f"📁 {e(data.get('project'))}")
+    if data.get("variants"):
+        lines.append(f"🧱 {e(data.get('variants'))}")
+    if data.get("comment"):
+        lines.append(f"📝 {e(data.get('comment'))}")
+    if not project_url(data):
+        lines.append("\n<i>Bu buyurtma eski versiyadan kelgan — loyiha havolasi yo'q.</i>")
+    await send_with_order_kb(message.bot, message.chat.id, "\n".join(lines), data, row["user_id"])
+
+
+@admin_router.callback_query(F.data == "adm:broadcast")
+async def cb_broadcast(call: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(Broadcast.waiting_message)
+    await call.message.edit_text(
+        "📢 <b>Barchaga xabar yuborish</b>\n\n"
+        "Yubormoqchi bo'lgan xabaringizni yuboring (matn, rasm, video, hujjat — istalgan turdagi).\n"
+        "Xabar foydalanuvchilarga aynan shu ko'rinishda nusxalanadi.\n\n"
+        "Bekor qilish uchun: /cancel",
+        reply_markup=back_keyboard(),
+    )
+    await call.answer()
+
+
+@admin_router.message(Command("cancel"))
+async def cmd_cancel(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await message.answer("❌ Bekor qilindi.", reply_markup=main_keyboard())
+    await message.answer(await admin_home_text(), reply_markup=admin_keyboard())
+
+
+@admin_router.message(Broadcast.waiting_message)
+async def broadcast_receive(message: Message, state: FSMContext) -> None:
+    await state.update_data(chat_id=message.chat.id, message_id=message.message_id)
+    await state.set_state(Broadcast.confirm)
+    count = len(await db.active_user_ids())
+    await message.answer(
+        f"👆 Ushbu xabar <b>{fmt_num(count)}</b> ta foydalanuvchiga yuboriladi.\nTasdiqlaysizmi?",
+        reply_markup=confirm_broadcast_keyboard(),
+    )
+
+
+@admin_router.callback_query(Broadcast.confirm, F.data == "bc:no")
+async def broadcast_cancel(call: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await call.message.edit_text("❌ Rassilka bekor qilindi.", reply_markup=back_keyboard())
+    await call.answer()
+
+
+async def _copy_with_retry(bot: Bot, user_id: int, from_chat_id: int, message_id: int) -> str:
+    """Natija: 'ok', 'blocked' yoki 'fail'."""
+    for _ in range(3):
+        try:
+            await bot.copy_message(chat_id=user_id, from_chat_id=from_chat_id, message_id=message_id)
+            return "ok"
+        except TelegramRetryAfter as exc:
+            await asyncio.sleep(exc.retry_after + 1)
+        except TelegramForbiddenError:
+            await db.set_blocked(user_id, True)
+            return "blocked"
+        except TelegramBadRequest as exc:
+            if "chat not found" in str(exc).lower() or "user is deactivated" in str(exc).lower():
+                await db.set_blocked(user_id, True)
+                return "blocked"
+            return "fail"
+        except Exception:
+            log.exception("Rassilka xatosi (user %s)", user_id)
+            return "fail"
+    return "fail"
+
+
+async def run_broadcast(bot: Bot, admin_chat_id: int, from_chat_id: int, message_id: int) -> None:
+    users = await db.active_user_ids()
+    total = len(users)
+    ok = blocked = fail = 0
+    progress = await bot.send_message(admin_chat_id, f"⏳ Rassilka boshlandi: 0 / {fmt_num(total)}")
+
+    async def show(text: str, markup: InlineKeyboardMarkup | None = None) -> None:
+        try:
+            await bot.edit_message_text(
+                text=text, chat_id=admin_chat_id, message_id=progress.message_id, reply_markup=markup
+            )
+        except TelegramBadRequest:
+            pass
+
+    for i, user_id in enumerate(users, start=1):
+        result = await _copy_with_retry(bot, user_id, from_chat_id, message_id)
+        if result == "ok":
+            ok += 1
+        elif result == "blocked":
+            blocked += 1
+        else:
+            fail += 1
+        await asyncio.sleep(0.05)  # Telegram limiti: ~20-30 xabar/soniya
+        if i % 50 == 0:
+            await show(f"⏳ Rassilka davom etmoqda: {fmt_num(i)} / {fmt_num(total)}")
+    await show(
+        "✅ <b>Rassilka yakunlandi</b>\n\n"
+        f"👥 Jami: <b>{fmt_num(total)}</b>\n"
+        f"✅ Yetkazildi: <b>{fmt_num(ok)}</b>\n"
+        f"🚫 Botni bloklagan: <b>{fmt_num(blocked)}</b>\n"
+        f"⚠️ Xatolik: <b>{fmt_num(fail)}</b>",
+        back_keyboard(),
+    )
+
+
+async def safe_broadcast(bot: Bot, admin_chat_id: int, from_chat_id: int, message_id: int) -> None:
+    try:
+        await run_broadcast(bot, admin_chat_id, from_chat_id, message_id)
+    except Exception:
+        log.exception("Rassilka to'xtab qoldi")
+        try:
+            await bot.send_message(admin_chat_id, "⚠️ Rassilka xatolik bilan to'xtadi. Loglarni tekshiring.")
+        except Exception:
+            pass
+
+
+@admin_router.callback_query(Broadcast.confirm, F.data == "bc:yes")
+async def broadcast_confirm(call: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    data = await state.get_data()
+    await state.clear()
+    await call.message.edit_text("🚀 Rassilka yuborilmoqda…")
+    await call.answer()
+    # Fon vazifasi sifatida — bot boshqa xabarlarga javob berishda davom etadi
+    task = asyncio.create_task(safe_broadcast(bot, call.message.chat.id, data["chat_id"], data["message_id"]))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
+
+# ----------------------------------------------------------------------
+# Noma'lum xabarlar (oxirgi navbatda)
+# ----------------------------------------------------------------------
+fallback_router = Router(name="fallback")
+fallback_router.message.filter(F.chat.type == "private")
+
+
+@fallback_router.message()
+async def on_unknown(message: Message) -> None:
+    await message.answer(
+        f"👇 3D konstruktorni ochish uchun pastdagi <b>«{BTN_OPEN}»</b> tugmasini bosing.\n"
+        f"📞 Savollar bo'lsa: <b>{e(config.PHONE_DISPLAY)}</b>",
+        reply_markup=main_keyboard(),
+    )
+
+
+# ======================================================================
+# Ishga tushirish
+# ======================================================================
+async def setup_commands(bot: Bot) -> None:
+    user_commands = [
+        BotCommand(command="start", description="🏠 3D konstruktorni ochish"),
+        BotCommand(command="help", description="ℹ️ Yordam"),
+        BotCommand(command="contact", description="📞 Aloqa: " + config.PHONE_DISPLAY),
+        BotCommand(command="kadastr", description="🏛 Kadastr va ruxsatnoma"),
+    ]
+    await bot.set_my_commands(user_commands, scope=BotCommandScopeDefault())
+    for admin_id in config.ADMIN_IDS:
+        try:
+            await bot.set_my_commands(
+                user_commands + [BotCommand(command="admin", description="🛠 Admin panel")],
+                scope=BotCommandScopeChat(chat_id=admin_id),
+            )
+        except TelegramBadRequest:
+            log.warning("Admin %s hali botga /start bosmagan — admin buyruqlari keyin paydo bo'ladi.", admin_id)
+    # Menyu tugmasi oddiy buyruqlar ro'yxati bo'lsin (buyurtma pastki tugma orqali ishlaydi)
+    await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
+
+
+async def main() -> None:
+    await db.connect()
+    bot = Bot(token=config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = Dispatcher(storage=MemoryStorage())
+
+    dp.message.outer_middleware(UserTrackingMiddleware())
+    dp.callback_query.outer_middleware(UserTrackingMiddleware())
+
+    # Tartib muhim: admin -> asosiy -> noma'lum xabarlar
+    dp.include_router(admin_router)
+    dp.include_router(router)
+    dp.include_router(fallback_router)
+
+    me = await bot.get_me()
+    await setup_commands(bot)
+    log.info("Bot ishga tushdi: @%s | Mini App: %s | Adminlar: %s", me.username, config.WEBAPP_URL, config.ADMIN_IDS)
+
+    try:
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        await db.close()
+        await bot.session.close()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except (KeyboardInterrupt, SystemExit):
+        log.info("Bot to'xtatildi.")
