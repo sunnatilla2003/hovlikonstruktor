@@ -490,6 +490,33 @@
 
     <!-- ===== 5. KADASTR ===== -->
     <section data-pane="kadastr" class="pane space-y-3">
+      <div class="card" id="albumCard">
+        <h2 class="section-title">📐 Loyiha taklifi — chizmalar albomi (PDF)</h2>
+        <p class="section-sub">Tuman qurilish bo‘limiga topshiriladigan namunadagi kabi: muqova, poydevor rejasi, devor rejasi va xonalar eksplikatsiyasi, tashqi ko‘rinish va kesim, yordamchi binolar, bosh reja, 3D ko‘rinish. Hammasi shu loyihadan avtomatik chiziladi.</p>
+        <div class="doc-grid mt-3">
+          <label>Buyurtmachi (F.I.Sh.)<input type="text" data-doc="customer" maxlength="80" placeholder="Masalan: Aliyev Vali"></label>
+          <label>Manzil (tuman, MFY, qishloq)<input type="text" data-doc="address" maxlength="140" placeholder="… tumani … MFY … qishlog‘i"></label>
+          <label>Tuman (kelishuv uchun)<input type="text" data-doc="district" maxlength="40" placeholder="Masalan: Baxmal"></label>
+          <label>Loyiha tashkiloti (ixtiyoriy)<input type="text" data-doc="org" maxlength="60" placeholder="Tashkilot nomi"></label>
+          <label>Tashkilot rahbari<input type="text" data-doc="director" maxlength="40" placeholder="F.I.Sh."></label>
+          <label>Bosh muhandis (GIP)<input type="text" data-doc="gip" maxlength="40" placeholder="F.I.Sh."></label>
+          <label>Ishlab chiqdi<input type="text" data-doc="author" maxlength="40" placeholder="F.I.Sh."></label>
+          <label>INN (ixtiyoriy)<input type="text" data-doc="inn" maxlength="20" inputmode="numeric"></label>
+          <label>Koordinata (ixtiyoriy)<input type="text" data-doc="coords" maxlength="60" placeholder="39°46'43&quot;N 67°31'31&quot;E"></label>
+          <label>Joylashuv rasmi (xarita skrinshoti)<input type="file" id="docLocImg" accept="image/*"></label>
+        </div>
+        <span class="sub-label" style="display:block;margin-top:10px">Yozuv:</span>
+        <div class="seg mt-1" id="docScriptSeg">
+          <button type="button" data-docscript="cyr">Кирилл (namunadagidek)</button>
+          <button type="button" data-docscript="lat">Lotin</button>
+        </div>
+        <p class="section-sub mt-2">Muhr va imzo joylari bo‘sh qoldiriladi — ularni litsenziyali loyiha tashkiloti qo‘yadi.</p>
+        <div class="grid grid-cols-2 gap-2 mt-3">
+          <button id="btnAlbumPreview" type="button" class="btn-outline">👁 Ko‘rib chiqish</button>
+          <button id="btnAlbum" type="button" class="btn-primary">📐 Albomni PDF qilish</button>
+        </div>
+        <div id="albumPreview" class="album-preview mt-3 hidden"></div>
+      </div>
       <div class="card">
         <h2 class="section-title">🏛 Kadastr va rasmiy hujjatlar</h2>
         <p class="section-sub">Uy va qo‘shimcha binolar (molxona, oshxona) qonuniy rasmiylashtirilishi uchun quyidagi bosqichlarni bajaring:</p>
@@ -621,6 +648,7 @@
   <script src="models.js"></script>
   <script src="calculator.js"></script>
   <script src="env.js"></script>
+  <script src="drawings.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

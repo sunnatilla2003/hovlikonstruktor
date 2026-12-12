@@ -32,6 +32,7 @@
     milliyShape: 'qator',
     roofShape: 'gable',
     timeIdx: 0,
+    doc: { customer: '', address: '', district: '', org: '', director: '', gip: '', author: '', inn: '', coords: '', script: 'cyr' },
     foundation: { h: 1.2, w: 0.5, mat: 'beton' },
     wallMat: 'pishgan',
     ceiling: 'stropil',
@@ -218,6 +219,9 @@
       s.percents[k] = isFinite(p) && p >= 0 ? p : HovliCalc.DEFAULT_PERCENTS[k];
     });
     s.planFloor = s.planFloor === 2 ? 2 : 1;
+    if (!s.doc || typeof s.doc !== 'object') s.doc = {};
+    ['customer', 'address', 'district', 'org', 'director', 'gip', 'author', 'inn', 'coords'].forEach(function (k) { s.doc[k] = String(s.doc[k] || '').slice(0, 140); });
+    s.doc.script = s.doc.script === 'lat' ? 'lat' : 'cyr';
     s.timeIdx = clamp(Math.round(Number(s.timeIdx) || 0), 0, 3);
     s.bedrooms = clamp(Math.round(Number(s.bedrooms) || 3), 1, 6);
     if (['compact', 'standard', 'spacious'].indexOf(s.sizeClass) < 0) s.sizeClass = 'standard';
@@ -652,6 +656,8 @@
     renderAll();
     syncUI();
     saveState();
+    var ap = $('albumPreview');
+    if (ap && !ap.classList.contains('hidden')) albumPreviewDebounced();
   }
   var updateStructureDebounced = debounce(function () { update('structure'); }, 280);
 
@@ -1897,6 +1903,146 @@
   }
 
   /* ------------------------------------------------------------------
+     10b. LOYIHA TAKLIFI ALBOMI (drawings.js)
+  ------------------------------------------------------------------ */
+  var FACADE_COL = { red: '#b5573b', yellow: '#e3c47e', travertine: '#ece3cf', beige: '#e8d6b4', orange: '#d28a52', brown: '#8a5a3a', white: '#efeee8', loy: '#c8ad84' };
+  var docLocImg = null, docLocRatio = 0.6, albumBusy = false;
+  function albumOpts(withShot) {
+    var it = layout.items, bl = [];
+    if (it.house) {
+      var h = it.house;
+      bl.push(['Turar joy uyi (' + (h.floorsCount === 2 ? '2 qavatli' : '1 qavatli') + ')', fmtM(h.w * h.d + (h.rooms.wingA || 0) * (h.rooms.wings || []).reduce(function (t, w) { return t + w.x1 - w.x0 + 0.38; }, 0)) + ' m²', h.w * h.d]);
+    }
+    if (it.kitchen) bl.push(['Oshxona + tandirxona', fmtM(it.kitchen.w * it.kitchen.d) + ' m²', it.kitchen.w * it.kitchen.d]);
+    if (it.barn) bl.push(['Molxona va omborxona', fmtM((it.barn.w + (it.barn.ow || 0)) * it.barn.d) + ' m²', (it.barn.w + (it.barn.ow || 0)) * it.barn.d]);
+    if (it.bath) bl.push(['Hammom', fmtM(it.bath.w * it.bath.d) + ' m²', it.bath.w * it.bath.d]);
+    if (it.garage) bl.push(['Naves (darvozaxona)', fmtM(it.garage.w * it.garage.d) + ' m²', it.garage.w * it.garage.d]);
+    if (it.besedka) bl.push(['Shiypon', '', 0]);
+    if (it.pool) bl.push(['Basseyn', '', 0]);
+    var shot = null, ratio = 0.6;
+    if (withShot && sceneReady) {
+      // keng formatdagi 3D rasm (A4 albom uchun), yorliqlarsiz
+      try {
+        var cv = renderer.domElement, pw = cv.width, ph = cv.height, pr = renderer.getPixelRatio();
+        var asp = camera.aspect, lv = hovliGroup.userData.labels.visible;
+        hovliGroup.userData.labels.visible = false;
+        renderer.setPixelRatio(1);
+        renderer.setSize(1800, 1050, false);
+        camera.aspect = 1800 / 1050; camera.updateProjectionMatrix();
+        renderer.render(scene, camera);
+        shot = cv.toDataURL('image/jpeg', 0.9); ratio = 1050 / 1800;
+        renderer.setPixelRatio(pr);
+        renderer.setSize(pw / pr, ph / pr, false);
+        camera.aspect = asp; camera.updateProjectionMatrix();
+        hovliGroup.userData.labels.visible = lv;
+        needsRender = true;
+      } catch (e) { shot = snapshot3D(); ratio = renderer.domElement.height / renderer.domElement.width; }
+    }
+    var d = state.doc;
+    return {
+      script: d.script, customer: d.customer, address: d.address, district: d.district, org: d.org, director: d.director,
+      gip: d.gip, author: d.author, inn: d.inn, coords: d.coords, stage: 'LT',
+      colors: {
+        facade: FACADE_COL[state.facade] || '#e3c47e', roof: (HovliModels.ROOFS[state.roof] || {}).color,
+        facadeName: (HovliModels.FACADES[state.facade] || {}).name, roofName: (HovliModels.ROOFS[state.roof] || {}).name
+      },
+      siteSvg: sitePlanSVG(layout), bList: bl, shot: shot, shotRatio: ratio, locImg: docLocImg, locRatio: docLocRatio
+    };
+  }
+  function renderAlbumPreview() {
+    var box = $('albumPreview');
+    try {
+      var sheets = HovliDrawings.buildAlbum(layout, state, albumOpts(false));
+      box.innerHTML = sheets.map(function (s) { return '<div class="sheet">' + s + '</div>'; }).join('');
+      box.classList.remove('hidden');
+    } catch (e) {
+      console.error(e);
+      toast('Chizmani yaratishda xatolik');
+    }
+  }
+  function generateAlbum() {
+    if (albumBusy) return;
+    if (!window.html2pdf) { toast('PDF kutubxonasi yuklanmadi. Internetni tekshiring.'); return; }
+    albumBusy = true;
+    $('btnAlbum').disabled = true;
+    toast('⏳ Chizmalar tayyorlanmoqda…', 8000);
+    var sheets;
+    try { sheets = HovliDrawings.buildAlbum(layout, state, albumOpts(true)); }
+    catch (e) { console.error(e); toast('Chizmani yaratishda xatolik'); albumBusy = false; $('btnAlbum').disabled = false; return; }
+    var pngs = [];
+    var chain = Promise.resolve();
+    sheets.forEach(function (svg, i) {
+      chain = chain.then(function () { return svgToPng(svg, 2200).then(function (d) { pngs[i] = d; }); });
+    });
+    chain.then(function () {
+      var worker = window.html2pdf().set({
+        margin: 0, filename: 'loyiha-taklifi.pdf',
+        image: { type: 'jpeg', quality: 0.92 },
+        html2canvas: { scale: 1, backgroundColor: '#ffffff', logging: false },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape', compress: true }
+      }).from('<div style="width:10px;height:10px;background:#fff"></div>', 'string').toPdf();
+      return worker.get('pdf').then(function (pdf) {
+        pngs.forEach(function (d, i) {
+          if (i > 0) pdf.addPage('a4', 'landscape');
+          if (d) pdf.addImage(d, 'PNG', 0, 0, 297, 210, undefined, 'FAST');
+        });
+        var name = 'loyiha-taklifi' + (state.doc.customer ? '-' + state.doc.customer.replace(/[^\wА-Яа-яЁёЎўҚқҒғҲҳ‘'-]+/g, '_') : '') + '.pdf';
+        pdf.save(name);
+      });
+    }).then(function () {
+      toast('✅ Loyiha taklifi PDF yuklab olindi');
+      haptic('success');
+    }).catch(function (err) {
+      console.error(err);
+      toast('PDF yaratishda xatolik. Qayta urinib ko‘ring.');
+      haptic('error');
+    }).then(function () { albumBusy = false; $('btnAlbum').disabled = false; });
+  }
+  function bindAlbum() {
+    qsa('[data-doc]').forEach(function (inp) {
+      var k = inp.getAttribute('data-doc');
+      inp.value = state.doc[k] || '';
+      inp.addEventListener('input', function () {
+        state.doc[k] = inp.value.slice(0, 140);
+        saveState();
+        if (!$('albumPreview').classList.contains('hidden')) albumPreviewDebounced();
+      });
+    });
+    setActive('[data-docscript]', 'data-docscript', state.doc.script);
+    qsa('[data-docscript]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.doc.script = b.getAttribute('data-docscript');
+        setActive('[data-docscript]', 'data-docscript', state.doc.script);
+        saveState(); haptic();
+        if (!$('albumPreview').classList.contains('hidden')) renderAlbumPreview();
+      });
+    });
+    $('docLocImg').addEventListener('change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      if (!f) { docLocImg = null; return; }
+      var rd = new FileReader();
+      rd.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          // hajmni kichraytirish (telefon xotirasi uchun)
+          var sc = Math.min(1, 1600 / img.width), cv = document.createElement('canvas');
+          cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+          docLocImg = cv.toDataURL('image/jpeg', 0.85);
+          docLocRatio = cv.height / cv.width;
+          toast('🗺 Joylashuv rasmi qo‘shildi');
+          if (!$('albumPreview').classList.contains('hidden')) renderAlbumPreview();
+        };
+        img.src = rd.result;
+      };
+      rd.readAsDataURL(f);
+    });
+    $('btnAlbumPreview').addEventListener('click', function () { haptic(); renderAlbumPreview(); });
+    $('btnAlbum').addEventListener('click', function () { haptic('impact'); generateAlbum(); });
+  }
+  var albumPreviewDebounced = debounce(function () { renderAlbumPreview(); }, 600);
+
+  /* ------------------------------------------------------------------
      11. Ishga tushirish
   ------------------------------------------------------------------ */
   function start() {
@@ -1904,6 +2050,7 @@
     recompute();
     renderCatalog();
     bindUI();
+    bindAlbum();
     buildPriceEditor();
     renderAll();
     syncUI();
