@@ -1,0 +1,1358 @@
+/* =====================================================================
+   app.js — 3D Hovli-Uy Konstruktori: asosiy ilova mantig'i
+   (Telegram WebApp integratsiyasi, 3D sahna, UI, smeta, buyurtma, PDF)
+   Bog'liqliklar: THREE, THREE.OrbitControls, html2pdf, HovliLayout,
+                  HovliModels, HovliCalc, Telegram.WebApp
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------
+     0. Konstantalar va holat (state)
+  ------------------------------------------------------------------ */
+  var PHONE_DISPLAY = '70-018-80-20';
+  var PHONE_TEL = '+998700188020';
+  var STORAGE_KEY = 'hovli3d_state_v1';
+  var tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+  var inTelegram = !!(tg && tg.platform && tg.platform !== 'unknown');
+
+  var DEFAULT_STATE = {
+    width: 20,
+    depth: 30,
+    keepArea: false,
+    buildings: { house: true, kitchen: true, barn: true, garage: true, bath: true, garden: true },
+    houseType: '1floor',
+    barnMaterial: 'blok',
+    fenceMaterial: 'blok',
+    facade: 'red',
+    roof: 'bordo',
+    wallHeight: 3.0,
+    prices: JSON.parse(JSON.stringify(HovliCalc.DEFAULT_PRICES)),
+    percents: JSON.parse(JSON.stringify(HovliCalc.DEFAULT_PERCENTS)),
+    showLabels: true,
+    planFloor: 1
+  };
+
+  var state = loadState();
+  var layout = null;      // HovliLayout natijasi
+  var calc = null;        // HovliCalc natijasi
+  var planMode = false;
+  var autoPdf = false;
+
+  /* ------------------------------------------------------------------
+     1. Yordamchilar
+  ------------------------------------------------------------------ */
+  function $(id) { return document.getElementById(id); }
+  function qsa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function r1(v) { return Math.round(v * 10) / 10; }
+  function num(v) { return HovliCalc.fmtNum(v); }
+  function money(v) { return HovliCalc.fmtMoney(v); }
+  function esc(s) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function deepMerge(target, src) {
+    Object.keys(src || {}).forEach(function (k) {
+      var v = src[k];
+      if (v && typeof v === 'object' && !Array.isArray(v) && target[k] && typeof target[k] === 'object') {
+        deepMerge(target[k], v);
+      } else if (v !== undefined) {
+        target[k] = v;
+      }
+    });
+    return target;
+  }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function debounce(fn, ms) {
+    var t = null;
+    return function () {
+      var args = arguments, self = this;
+      clearTimeout(t);
+      t = setTimeout(function () { fn.apply(self, args); }, ms);
+    };
+  }
+  function haptic(type) {
+    try {
+      if (!tg || !tg.HapticFeedback) return;
+      if (type === 'success' || type === 'error' || type === 'warning') tg.HapticFeedback.notificationOccurred(type);
+      else if (type === 'impact') tg.HapticFeedback.impactOccurred('light');
+      else tg.HapticFeedback.selectionChanged();
+    } catch (e) { /* e'tiborsiz */ }
+  }
+  var toastTimer = null;
+  function toast(msg, ms) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.add('hidden'); }, ms || 2600);
+  }
+  function sotixOf(w, d) { return r1(w * d / 100); }
+  function fmtM(v) { return String(r1(v)).replace('.', ','); }
+
+  /* ------------------------------------------------------------------
+     2. Holatni saqlash / yuklash (localStorage + URL hash)
+  ------------------------------------------------------------------ */
+  function validateState(s) {
+    s.width = clamp(Number(s.width) || 20, 8, 100);
+    s.depth = clamp(Number(s.depth) || 30, 8, 150);
+    if (['1floor', '2floor'].indexOf(s.houseType) < 0) s.houseType = '1floor';
+    if (['blok', 'gisht'].indexOf(s.barnMaterial) < 0) s.barnMaterial = 'blok';
+    if (['blok', 'gisht'].indexOf(s.fenceMaterial) < 0) s.fenceMaterial = 'blok';
+    if (!HovliModels.FACADES[s.facade]) s.facade = 'red';
+    if (!HovliModels.ROOFS[s.roof]) s.roof = 'bordo';
+    if ([2.8, 3.0, 3.2].indexOf(Number(s.wallHeight)) < 0) s.wallHeight = 3.0;
+    s.wallHeight = Number(s.wallHeight);
+    Object.keys(HovliCalc.DEFAULT_PRICES).forEach(function (k) {
+      var p = Number(s.prices[k]);
+      s.prices[k] = isFinite(p) && p >= 0 ? p : HovliCalc.DEFAULT_PRICES[k];
+    });
+    ['labor', 'extra'].forEach(function (k) {
+      var p = Number(s.percents[k]);
+      s.percents[k] = isFinite(p) && p >= 0 ? p : HovliCalc.DEFAULT_PERCENTS[k];
+    });
+    s.planFloor = s.planFloor === 2 ? 2 : 1;
+    return s;
+  }
+  function loadState() {
+    var s = clone(DEFAULT_STATE);
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) deepMerge(s, JSON.parse(raw));
+    } catch (e) { /* localStorage mavjud emas */ }
+    // URL hash orqali kelgan holat (brauzerda PDF yuklash uchun)
+    try {
+      var h = location.hash.replace(/^#/, '');
+      if (h) {
+        var params = {};
+        h.split('&').forEach(function (p) {
+          var i = p.indexOf('=');
+          if (i > 0) params[p.slice(0, i)] = p.slice(i + 1);
+        });
+        if (params.s) {
+          var json = decodeURIComponent(escape(atob(params.s.replace(/-/g, '+').replace(/_/g, '/'))));
+          deepMerge(s, JSON.parse(json));
+        }
+        if (params.pdf === '1') autoPdf = true;
+      }
+    } catch (e) { console.warn('Hash holatini o‘qib bo‘lmadi', e); }
+    return validateState(s);
+  }
+  var saveState = debounce(function () {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* e'tiborsiz */ }
+  }, 300);
+  function encodeStateForUrl() {
+    var sub = {
+      width: state.width, depth: state.depth, buildings: state.buildings, houseType: state.houseType,
+      barnMaterial: state.barnMaterial, fenceMaterial: state.fenceMaterial, facade: state.facade,
+      roof: state.roof, wallHeight: state.wallHeight, prices: state.prices, percents: state.percents
+    };
+    return btoa(unescape(encodeURIComponent(JSON.stringify(sub)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  /* ------------------------------------------------------------------
+     3. Telegram WebApp sozlamalari
+  ------------------------------------------------------------------ */
+  function initTelegram() {
+    if (!tg) return;
+    try {
+      tg.ready();
+      tg.expand();
+      if (tg.isVersionAtLeast && tg.isVersionAtLeast('6.1')) {
+        tg.setBackgroundColor('#f7f1e6');
+        if (tg.isVersionAtLeast('6.9')) tg.setHeaderColor('#0e3e34');
+        else tg.setHeaderColor('secondary_bg_color');
+      }
+      if (tg.isVersionAtLeast && tg.isVersionAtLeast('7.7') && typeof tg.disableVerticalSwipes === 'function') {
+        tg.disableVerticalSwipes(); // 3D aylantirganda ilova yopilib ketmasligi uchun
+      }
+      if (tg.isVersionAtLeast && tg.isVersionAtLeast('6.2') && typeof tg.enableClosingConfirmation === 'function') {
+        tg.enableClosingConfirmation();
+      }
+      if (tg.BackButton) {
+        tg.BackButton.onClick(function () {
+          if (!$('orderModal').classList.contains('hidden')) closeOrder();
+          else if (planMode) setPlanMode(false);
+        });
+      }
+    } catch (e) { console.warn('Telegram WebApp xatosi', e); }
+  }
+  function updateBackButton() {
+    if (!tg || !tg.BackButton || !(tg.isVersionAtLeast && tg.isVersionAtLeast('6.1'))) return;
+    var need = !$('orderModal').classList.contains('hidden') || planMode;
+    try { if (need) tg.BackButton.show(); else tg.BackButton.hide(); } catch (e) { /* e'tiborsiz */ }
+  }
+
+  /* ------------------------------------------------------------------
+     4. 3D SAHNA (Three.js)
+  ------------------------------------------------------------------ */
+  var renderer, scene, camera, controls, sun, hemi, M, hovliGroup;
+  var needsRender = true;
+  var planT = 0, planTarget = 0;
+  var camAnim = null;
+  var lastTime = 0;
+  var sceneReady = false;
+
+  function initScene() {
+    var el = $('scene');
+    if (!window.THREE) {
+      $('loader').innerHTML = '<p class="text-sm font-bold text-red-700 px-6 text-center">3D kutubxona yuklanmadi. Internet aloqasini tekshirib, sahifani yangilang.</p>';
+      return false;
+    }
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: dpr < 2, alpha: false, powerPreference: 'high-performance' });
+    } catch (e) {
+      $('loader').innerHTML = '<p class="text-sm font-bold text-red-700 px-6 text-center">Qurilmangiz 3D (WebGL) ni qo‘llab-quvvatlamaydi. Smeta va chizmalar baribir ishlaydi.</p>';
+      return false;
+    }
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(el.clientWidth, el.clientHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    el.appendChild(renderer.domElement);
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xcfe6f2);
+    scene.fog = new THREE.Fog(0xcfe6f2, 160, 520);
+
+    camera = new THREE.PerspectiveCamera(45, el.clientWidth / Math.max(el.clientHeight, 1), 0.3, 1500);
+
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.09;
+    controls.rotateSpeed = 0.8;
+    controls.zoomSpeed = 0.9;
+    controls.panSpeed = 0.8;
+    controls.minDistance = 5;
+    controls.maxPolarAngle = Math.PI * 0.485;
+    controls.screenSpacePanning = true;
+    controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+    controls.addEventListener('change', function () { needsRender = true; });
+    controls.addEventListener('start', function () {
+      camAnim = null;
+      $('sceneHint').classList.add('hide');
+    });
+
+    hemi = new THREE.HemisphereLight(0xeaf4ff, 0x8d7a5a, 0.62);
+    scene.add(hemi);
+    var amb = new THREE.AmbientLight(0xffffff, 0.12);
+    scene.add(amb);
+    sun = new THREE.DirectionalLight(0xfff1d6, 0.95);
+    sun.castShadow = true;
+    var mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    sun.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.03;
+    scene.add(sun);
+    scene.add(sun.target);
+
+    M = HovliModels.createMaterials();
+    HovliModels.applyFacade(M, state.facade);
+    HovliModels.applyRoof(M, state.roof);
+
+    var onResize = function () {
+      var w = el.clientWidth, h = el.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      needsRender = true;
+    };
+    if (window.ResizeObserver) new ResizeObserver(onResize).observe(el);
+    window.addEventListener('resize', onResize);
+    if (tg && tg.onEvent) tg.onEvent('viewportChanged', onResize);
+
+    // WebGL konteksti yo'qolsa (iOS fon rejimi)
+    renderer.domElement.addEventListener('webglcontextlost', function (e) { e.preventDefault(); }, false);
+    renderer.domElement.addEventListener('webglcontextrestored', function () { rebuildScene(); }, false);
+
+    setTimeout(function () { $('sceneHint').classList.add('hide'); }, 6000);
+    sceneReady = true;
+    requestAnimationFrame(loop);
+    return true;
+  }
+
+  function easeInOut(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    var dt = Math.min(0.05, (now - (lastTime || now)) / 1000);
+    lastTime = now;
+    if (camAnim) {
+      var p = clamp((now - camAnim.t0) / camAnim.dur, 0, 1);
+      var e = easeInOut(p);
+      camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, e);
+      controls.target.lerpVectors(camAnim.fromTgt, camAnim.toTgt, e);
+      needsRender = true;
+      if (p >= 1) camAnim = null;
+    }
+    if (planT !== planTarget) {
+      var step = dt / 0.65;
+      planT = planTarget > planT ? Math.min(planTarget, planT + step) : Math.max(planTarget, planT - step);
+      if (hovliGroup) HovliModels.applyPlanMode(hovliGroup, easeInOut(planT), state.planFloor);
+      updateLabelVisibility();
+      needsRender = true;
+    }
+    var changed = controls.update();
+    if (changed || needsRender) {
+      renderer.render(scene, camera);
+      needsRender = false;
+    }
+  }
+
+  function disposeGroup(g) {
+    g.traverse(function (o) {
+      if (o.geometry) o.geometry.dispose();
+      if (o.isSprite && o.material) {
+        if (o.material.map) o.material.map.dispose();
+        o.material.dispose();
+      }
+    });
+  }
+
+  function rebuildScene() {
+    if (!sceneReady) return;
+    if (hovliGroup) {
+      scene.remove(hovliGroup);
+      disposeGroup(hovliGroup);
+    }
+    hovliGroup = HovliModels.buildAll(M, layout, state);
+    scene.add(hovliGroup);
+    HovliModels.applyPlanMode(hovliGroup, easeInOut(planT), state.planFloor);
+    updateLabelVisibility();
+    updateSun();
+    needsRender = true;
+  }
+
+  function updateLabelVisibility() {
+    if (!hovliGroup) return;
+    hovliGroup.userData.labels.visible = state.showLabels && planT < 0.3;
+  }
+
+  function updateSun() {
+    var S = Math.max(layout.W, layout.D);
+    sun.position.set(S * 0.55 + 10, S * 1.1 + 25, S * 0.7 + 12);
+    sun.target.position.set(0, 0, 0);
+    var ext = S * 0.75 + 14;
+    var cam = sun.shadow.camera;
+    cam.left = -ext; cam.right = ext; cam.top = ext; cam.bottom = -ext;
+    cam.near = 1; cam.far = S * 4 + 120;
+    cam.updateProjectionMatrix();
+    controls.maxDistance = S * 3.2 + 50;
+  }
+
+  function animateCamera(pos, tgt, dur) {
+    if (!sceneReady) return;
+    camAnim = {
+      fromPos: camera.position.clone(), toPos: pos,
+      fromTgt: controls.target.clone(), toTgt: tgt,
+      t0: performance.now(), dur: dur || 750
+    };
+  }
+  function homeView(animate) {
+    if (!sceneReady) return;
+    var W = layout.W, D = layout.D, S = Math.max(W, D);
+    var tgt = new THREE.Vector3(0, 0, 0);
+    var pos = new THREE.Vector3(W * 0.55 + 4, S * 0.72 + 7, D * 0.5 + S * 0.62 + 8);
+    if (animate) animateCamera(pos, tgt);
+    else { camera.position.copy(pos); controls.target.copy(tgt); controls.update(); needsRender = true; }
+  }
+  function topView() {
+    var S = Math.max(layout.W, layout.D);
+    animateCamera(new THREE.Vector3(0, S * 1.45 + 12, 0.5), new THREE.Vector3(0, 0, 0));
+  }
+  function planView() {
+    var h = layout.items.house;
+    if (!h) return;
+    var S = Math.max(h.w, h.d + h.ayvon);
+    animateCamera(
+      new THREE.Vector3(h.x + h.w * 0.15, S * 1.35 + 8 + (state.planFloor === 2 ? state.wallHeight : 0), h.z + S * 0.75 + 3),
+      new THREE.Vector3(h.x, 0.5, h.z - h.ayvon * 0.3)
+    );
+  }
+
+  /* ------------------------------------------------------------------
+     5. Qayta hisoblash va UI yangilash
+  ------------------------------------------------------------------ */
+  function recompute() {
+    layout = HovliLayout.compute(state);
+    calc = HovliCalc.compute(layout, state);
+  }
+
+  /**
+   * kind: 'structure' — 3D sahnani qayta qurish; 'material' — faqat rang;
+   *       'prices' — faqat smeta
+   */
+  function update(kind) {
+    if (kind === 'material') {
+      if (sceneReady) {
+        HovliModels.applyFacade(M, state.facade);
+        HovliModels.applyRoof(M, state.roof);
+        needsRender = true;
+      }
+      syncUI();
+      saveState();
+      return;
+    }
+    recompute();
+    if (kind === 'structure') {
+      if (planMode && !layout.items.house) setPlanMode(false);
+      rebuildScene();
+    }
+    renderAll();
+    syncUI();
+    saveState();
+  }
+  var updateStructureDebounced = debounce(function () { update('structure'); }, 280);
+
+  function renderAll() {
+    renderInfo();
+    renderWarnings();
+    renderSitePlan();
+    renderBuildingSizes();
+    renderSmeta();
+    if (planMode) renderPlanPanel();
+  }
+
+  function renderInfo() {
+    var s = layout.sotix;
+    $('infoSotix').textContent = fmtM(s) + ' sotix';
+    $('infoSize').textContent = fmtM(layout.W) + ' × ' + fmtM(layout.D) + ' m';
+    $('areaM2').textContent = num(layout.W * layout.D) + ' m²';
+    $('areaSotix').textContent = fmtM(s);
+    var dens = Math.round(layout.density * 100);
+    $('areaDensity').textContent = dens + '%';
+    $('densityText').textContent = dens + '% band';
+    $('densityFill').style.width = clamp(dens * 1.6, 2, 100) + '%';
+    $('bbTotal').textContent = HovliCalc.fmtShortMoney(calc.grand);
+  }
+
+  function renderWarnings() {
+    var box = $('warnings');
+    var icons = { warn: '⚠️', danger: '⛔', info: 'ℹ️' };
+    box.innerHTML = layout.warnings.map(function (w) {
+      return '<div class="alert alert-' + w.level + '"><span class="ico">' + icons[w.level] + '</span><span>' + esc(w.text) + '</span></div>';
+    }).join('');
+  }
+
+  function renderBuildingSizes() {
+    var it = layout.items, rows = [];
+    if (it.house) rows.push('🏠 Asosiy uy: <b>' + fmtM(it.house.w) + ' × ' + fmtM(it.house.d) + ' m</b> + ayvon ' + fmtM(it.house.ayvon) + ' m' + (it.house.floorsCount === 2 ? ' (2 qavat)' : ''));
+    if (it.kitchen) rows.push('🍳 Oshxona + tandir: <b>' + fmtM(it.kitchen.w) + ' × ' + fmtM(it.kitchen.d) + ' m</b>');
+    if (it.barn) rows.push('🐄 Molxona: <b>' + fmtM(it.barn.w) + ' × ' + fmtM(it.barn.d) + ' m</b>, ombor: <b>' + fmtM(it.barn.ow) + ' × ' + fmtM(it.barn.d * 0.85) + ' m</b>' + (layout.barnDistance !== undefined ? ' · uydan ' + fmtM(Math.max(0, layout.barnDistance)) + ' m' : ''));
+    if (it.garage) rows.push('🚗 Naves: <b>' + fmtM(it.garage.w) + ' × ' + fmtM(it.garage.d) + ' m</b>');
+    if (it.bath) rows.push('🚿 Hammom: <b>' + fmtM(it.bath.w) + ' × ' + fmtM(it.bath.d) + ' m</b>');
+    if (it.garden) rows.push('🍇 Bog‘: ' + (it.garden.ishkom ? 'ishkom <b>' + fmtM(it.garden.ishkom.x1 - it.garden.ishkom.x0) + ' × ' + fmtM(it.garden.ishkom.z1 - it.garden.ishkom.z0) + ' m</b>, ' : '') + it.garden.trees.length + ' ta daraxt');
+    rows.push('🧱 Zabor: <b>' + fmtM(2 * (layout.W + layout.D)) + ' m</b> perimetr, darvoza ' + fmtM(layout.gate.w) + ' m');
+    $('buildingSizes').innerHTML = rows.map(function (r) { return '<li>' + r + '</li>'; }).join('');
+  }
+
+  /* ---------------- SMETA ---------------- */
+  var MAT_BY_KEY = {};
+  HovliCalc.MATERIALS.forEach(function (m) { MAT_BY_KEY[m.key] = m; });
+
+  function renderSmeta() {
+    $('grandTotal').textContent = money(calc.grand);
+    $('matTotal').textContent = HovliCalc.fmtShortMoney(calc.materialsCost);
+    $('laborTotal').textContent = HovliCalc.fmtShortMoney(calc.labor);
+    $('extraTotal').textContent = HovliCalc.fmtShortMoney(calc.extra);
+
+    // Binolar bo'yicha
+    var openKeys = qsa('#perBuilding details[open]').map(function (d) { return d.getAttribute('data-k'); });
+    $('perBuilding').innerHTML = calc.buildings.map(function (b) {
+      var rows = HovliCalc.MATERIALS.filter(function (m) { return b.items[m.key]; }).map(function (m) {
+        var q = b.items[m.key];
+        return '<tr><td>' + esc(m.name) + '</td><td>' + num(q) + ' ' + m.unit + '</td><td>' + money(q * (state.prices[m.key] || 0)) + '</td></tr>';
+      }).join('');
+      var info = b.info && b.info.area ? ' <span class="text-[11px] text-slate-500 font-semibold">(' + fmtM(b.info.area) + ' m²)</span>' : (b.info && b.info.length ? ' <span class="text-[11px] text-slate-500 font-semibold">(' + fmtM(b.info.length) + ' m)</span>' : '');
+      return '<details class="bld" data-k="' + b.key + '"' + (openKeys.indexOf(b.key) >= 0 ? ' open' : '') + '><summary><span>' + esc(b.name) + info + '</span><span class="cost">' + HovliCalc.fmtShortMoney(b.cost) + '</span></summary><table>' + rows + '</table></details>';
+    }).join('');
+
+    // Umumiy jadval
+    var tbody = $('matTable').querySelector('tbody');
+    tbody.innerHTML = HovliCalc.MATERIALS.filter(function (m) { return calc.totals[m.key]; }).map(function (m) {
+      var q = calc.totals[m.key];
+      return '<tr><td>' + esc(m.name) + '</td><td>' + num(q) + ' ' + m.unit + '</td><td>' + num(state.prices[m.key]) + '</td><td>' + num(q * state.prices[m.key]) + '</td></tr>';
+    }).join('');
+    $('matTable').querySelector('tfoot').innerHTML =
+      '<tr><td colspan="2">Materiallar jami</td><td class="pc"></td><td>' + num(calc.materialsCost) + '</td></tr>' +
+      '<tr><td colspan="2">Ish haqi (' + state.percents.labor + '%)</td><td class="pc"></td><td>' + num(calc.labor) + '</td></tr>' +
+      '<tr><td colspan="2">Transport / kutilmagan (' + state.percents.extra + '%)</td><td class="pc"></td><td>' + num(calc.extra) + '</td></tr>' +
+      '<tr><td colspan="2" style="color:#a8471f">UMUMIY (Korobka)</td><td class="pc"></td><td style="color:#a8471f">' + num(calc.grand) + '</td></tr>';
+  }
+
+  function buildPriceEditor() {
+    var box = $('priceEditor');
+    box.innerHTML = HovliCalc.MATERIALS.map(function (m) {
+      return '<div class="price-row"><label for="pr_' + m.key + '">' + esc(m.name) + '<small>1 ' + m.unit + ' uchun</small></label>' +
+        '<input id="pr_' + m.key + '" data-price="' + m.key + '" type="text" inputmode="numeric" value="' + num(state.prices[m.key]) + '"></div>';
+    }).join('');
+    qsa('[data-price]', box).forEach(function (inp) {
+      inp.addEventListener('focus', function () { inp.value = String(state.prices[inp.getAttribute('data-price')]); setTimeout(function () { inp.select(); }, 0); });
+      inp.addEventListener('input', function () {
+        var v = Number(inp.value.replace(/[^\d]/g, ''));
+        if (!isFinite(v)) return;
+        state.prices[inp.getAttribute('data-price')] = v;
+        update('prices');
+      });
+      inp.addEventListener('blur', function () { inp.value = num(state.prices[inp.getAttribute('data-price')]); });
+    });
+    $('laborPct').value = state.percents.labor;
+    $('extraPct').value = state.percents.extra;
+  }
+
+  /* ------------------------------------------------------------------
+     6. SVG CHIZMALAR (2D)
+  ------------------------------------------------------------------ */
+  var COLORS = {
+    house: '#f3d9c2', houseStroke: '#a8471f', ayvon: '#f8eadb',
+    kitchen: '#fbe3a8', barn: '#d9d3c4', ombor: '#cfd6dc', garage: '#d6e4ee',
+    bath: '#cde8f0', garden: '#d4ecc4', ishkom: '#a9d48e', tree: '#5f9a3e',
+    yard: '#f6efe0', street: '#6b6e73', fence: '#7a6a55', paver: '#e3dccd'
+  };
+
+  function sitePlanSVG(L) {
+    var pad = 3.2, streetH = 7.5;
+    var W = L.W, D = L.D;
+    var vbW = W + pad * 2, vbH = D + pad * 2 + streetH;
+    var fs = Math.max(0.55, Math.min(W, D) / 26);
+    function X(x) { return r1((x + W / 2 + pad) * 100) / 100; }
+    function Y(z) { return r1((z + D / 2 + pad) * 100) / 100; }
+    var o = [];
+    var px = Math.round(vbW * 22), py = Math.round(vbH * 22);
+    o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + vbW + ' ' + vbH + '" width="' + px + '" height="' + py + '" font-family="Manrope, Arial, sans-serif">');
+    o.push('<defs><pattern id="hatch" width="0.6" height="0.6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="0.6" stroke="#6aa54b" stroke-width="0.12"/></pattern></defs>');
+    o.push('<rect x="0" y="0" width="' + vbW + '" height="' + vbH + '" fill="#fffdf8"/>');
+    // ko'cha
+    var sy = Y(D / 2) + 1.2;
+    o.push('<rect x="0" y="' + sy + '" width="' + vbW + '" height="' + (streetH - 1.6) + '" fill="' + COLORS.street + '"/>');
+    o.push('<line x1="0" y1="' + (sy + (streetH - 1.6) / 2) + '" x2="' + vbW + '" y2="' + (sy + (streetH - 1.6) / 2) + '" stroke="#fff" stroke-width="0.12" stroke-dasharray="1.2 1"/>');
+    o.push('<text x="' + (vbW / 2) + '" y="' + (sy + (streetH - 1.6) / 2 - 0.5) + '" fill="#fff" font-size="' + (fs * 1.1) + '" font-weight="800" text-anchor="middle" letter-spacing="0.08">KO‘CHA</text>');
+    o.push('<rect x="0" y="' + (Y(D / 2) + 0.3) + '" width="' + vbW + '" height="0.5" fill="#7fb3d1"/>');
+    // hovli maydoni
+    o.push('<rect x="' + X(-W / 2) + '" y="' + Y(-D / 2) + '" width="' + W + '" height="' + D + '" fill="' + COLORS.yard + '"/>');
+    // yo'lak
+    var h = L.items.house, g = L.gate;
+    var zBot = h ? h.ayvonZ0 - 1.2 : D / 2 - 6;
+    o.push('<rect x="' + X(g.x - (g.w + 0.6) / 2) + '" y="' + Y(zBot) + '" width="' + (g.w + 0.6) + '" height="' + (D / 2 - zBot) + '" fill="' + COLORS.paver + '"/>');
+    if (h) {
+      var x0 = Math.min(h.x - h.w / 2, g.x - (g.w + 0.6) / 2), x1 = Math.max(h.x + h.w / 2, g.x + (g.w + 0.6) / 2);
+      o.push('<rect x="' + X(x0) + '" y="' + Y(h.ayvonZ0 - 1.6) + '" width="' + (x1 - x0) + '" height="1.6" fill="' + COLORS.paver + '"/>');
+    }
+    function rect(x0, z0, x1, z1, fill, stroke, label, sub, dash) {
+      o.push('<rect x="' + X(x0) + '" y="' + Y(z0) + '" width="' + r1((x1 - x0) * 100) / 100 + '" height="' + r1((z1 - z0) * 100) / 100 + '" fill="' + fill + '" stroke="' + (stroke || '#6b5b45') + '" stroke-width="0.12"' + (dash ? ' stroke-dasharray="0.4 0.25"' : '') + ' rx="0.15"/>');
+      if (label) {
+        var cx = X((x0 + x1) / 2), cy = Y((z0 + z1) / 2);
+        var maxFs = Math.min(fs, (x1 - x0) / (label.length * 0.55));
+        var f = Math.max(0.32, maxFs);
+        o.push('<text x="' + cx + '" y="' + (cy + (sub ? -f * 0.15 : f * 0.35)) + '" font-size="' + f + '" font-weight="800" text-anchor="middle" fill="#2b2b2b">' + esc(label) + '</text>');
+        if (sub) o.push('<text x="' + cx + '" y="' + (cy + f * 0.95) + '" font-size="' + (f * 0.8) + '" font-weight="600" text-anchor="middle" fill="#555">' + esc(sub) + '</text>');
+      }
+    }
+    var it = L.items;
+    if (it.garden) {
+      var gd = it.garden;
+      if (gd.z1 - gd.z0 > 0.2) rect(gd.x0, gd.z0, gd.x1, gd.z1, COLORS.garden, '#9cc987', null, null, true);
+      if (gd.ishkom) {
+        rect(gd.ishkom.x0, gd.ishkom.z0, gd.ishkom.x1, gd.ishkom.z1, 'url(#hatch)', '#5f9a3e', 'Ishkom', fmtM(gd.ishkom.x1 - gd.ishkom.x0) + '×' + fmtM(gd.ishkom.z1 - gd.ishkom.z0));
+      }
+      gd.trees.forEach(function (t) {
+        o.push('<circle cx="' + X(t[0]) + '" cy="' + Y(t[1]) + '" r="1.0" fill="' + COLORS.tree + '" fill-opacity="0.75" stroke="#3f6e27" stroke-width="0.08"/>');
+      });
+    }
+    if (h) {
+      rect(h.x - h.w / 2, h.ayvonZ0, h.x + h.w / 2, h.z0, COLORS.ayvon, '#b98d5e', 'Ayvon', null, true);
+      rect(h.x - h.w / 2, h.z0, h.x + h.w / 2, h.z1, COLORS.house, COLORS.houseStroke, 'Asosiy uy' + (h.floorsCount === 2 ? ' (2 qavat)' : ''), fmtM(h.w) + ' × ' + fmtM(h.d) + ' m');
+    }
+    if (it.kitchen) rect(it.kitchen.x0, it.kitchen.z0, it.kitchen.x1, it.kitchen.z1, COLORS.kitchen, '#b58a2c', 'Oshxona+Tandir', fmtM(it.kitchen.w) + '×' + fmtM(it.kitchen.d));
+    if (it.bath) rect(it.bath.x0, it.bath.z0, it.bath.x1, it.bath.z1, COLORS.bath, '#4f8fb3', 'Hammom', null);
+    if (it.barn) {
+      rect(it.barn.x0, it.barn.z0, it.barn.x1, it.barn.z1, COLORS.barn, '#7a6a55', 'Molxona', fmtM(it.barn.w) + '×' + fmtM(it.barn.d));
+      rect(it.barn.omborX0 + 0.05, it.barn.z0, it.barn.omborX1, it.barn.z0 + it.barn.d * 0.85, COLORS.ombor, '#6b7c8a', 'Ombor', null);
+    }
+    if (it.garage) rect(it.garage.x0, it.garage.z0, it.garage.x1, it.garage.z1, COLORS.garage, '#55595e', 'Naves', fmtM(it.garage.w) + '×' + fmtM(it.garage.d), true);
+    // zabor (darvoza bo'shlig'i bilan)
+    var fw = 0.25;
+    var gx0 = g.x - g.w / 2, gx1 = g.x + g.w / 2, kx0 = g.kalitkaX - g.kalitkaW / 2, kx1 = g.kalitkaX + g.kalitkaW / 2;
+    o.push('<path d="M' + X(-W / 2) + ' ' + Y(D / 2) + ' L' + X(-W / 2) + ' ' + Y(-D / 2) + ' L' + X(W / 2) + ' ' + Y(-D / 2) + ' L' + X(W / 2) + ' ' + Y(D / 2) + '" fill="none" stroke="' + COLORS.fence + '" stroke-width="' + fw + '"/>');
+    var segs = [[-W / 2, kx0], [kx1, gx0], [gx1, W / 2]];
+    segs.forEach(function (s2) {
+      if (s2[1] - s2[0] > 0.05) o.push('<line x1="' + X(s2[0]) + '" y1="' + Y(D / 2) + '" x2="' + X(s2[1]) + '" y2="' + Y(D / 2) + '" stroke="' + COLORS.fence + '" stroke-width="' + fw + '"/>');
+    });
+    // darvoza belgisi
+    o.push('<path d="M' + X(gx0) + ' ' + Y(D / 2) + ' A ' + (g.w / 2) + ' ' + (g.w / 2) + ' 0 0 1 ' + X(g.x) + ' ' + Y(D / 2 - g.w / 2) + '" fill="none" stroke="#2c4a3e" stroke-width="0.08"/>');
+    o.push('<path d="M' + X(gx1) + ' ' + Y(D / 2) + ' A ' + (g.w / 2) + ' ' + (g.w / 2) + ' 0 0 0 ' + X(g.x) + ' ' + Y(D / 2 - g.w / 2) + '" fill="none" stroke="#2c4a3e" stroke-width="0.08"/>');
+    o.push('<text x="' + X(g.x) + '" y="' + (Y(D / 2) + fs * 1.15) + '" font-size="' + (fs * 0.75) + '" font-weight="800" text-anchor="middle" fill="#2c4a3e">DARVOZA</text>');
+    // o'lcham chiziqlari
+    var dy = Y(-D / 2) - 1.6;
+    o.push('<line x1="' + X(-W / 2) + '" y1="' + dy + '" x2="' + X(W / 2) + '" y2="' + dy + '" stroke="#a8471f" stroke-width="0.07" marker-start="url(#a)"/>');
+    o.push('<line x1="' + X(-W / 2) + '" y1="' + (dy - 0.5) + '" x2="' + X(-W / 2) + '" y2="' + (dy + 0.9) + '" stroke="#a8471f" stroke-width="0.07"/>');
+    o.push('<line x1="' + X(W / 2) + '" y1="' + (dy - 0.5) + '" x2="' + X(W / 2) + '" y2="' + (dy + 0.9) + '" stroke="#a8471f" stroke-width="0.07"/>');
+    o.push('<text x="' + X(0) + '" y="' + (dy - 0.35) + '" font-size="' + fs + '" font-weight="800" text-anchor="middle" fill="#a8471f">' + fmtM(W) + ' m</text>');
+    var dx = X(-W / 2) - 1.6;
+    o.push('<line x1="' + dx + '" y1="' + Y(-D / 2) + '" x2="' + dx + '" y2="' + Y(D / 2) + '" stroke="#a8471f" stroke-width="0.07"/>');
+    o.push('<line x1="' + (dx - 0.5) + '" y1="' + Y(-D / 2) + '" x2="' + (dx + 0.9) + '" y2="' + Y(-D / 2) + '" stroke="#a8471f" stroke-width="0.07"/>');
+    o.push('<line x1="' + (dx - 0.5) + '" y1="' + Y(D / 2) + '" x2="' + (dx + 0.9) + '" y2="' + Y(D / 2) + '" stroke="#a8471f" stroke-width="0.07"/>');
+    o.push('<text x="' + (dx - 0.35) + '" y="' + Y(0) + '" font-size="' + fs + '" font-weight="800" text-anchor="middle" fill="#a8471f" transform="rotate(-90 ' + (dx - 0.35) + ' ' + Y(0) + ')">' + fmtM(D) + ' m</text>');
+    // sarlavha
+    o.push('<text x="' + (vbW - 0.6) + '" y="' + (Y(-D / 2) - 0.5) + '" font-size="' + (fs * 0.75) + '" font-weight="700" text-anchor="end" fill="#64748b">' + fmtM(L.sotix) + ' sotix · ' + num(W * D) + ' m²</text>');
+    o.push('</svg>');
+    return o.join('');
+  }
+
+  function housePlanSVG(L, floorIndex) {
+    var h = L.items.house;
+    if (!h) return '';
+    var fl = h.rooms.floors[floorIndex];
+    if (!fl) return '';
+    var w = h.w, d = h.d, ay = h.ayvon;
+    var OT = HovliLayout.OUTER_T, IT = HovliLayout.INNER_T;
+    var pad = 2.2;
+    var vbW = w + pad * 2, vbH = d + ay + pad * 2 + 0.6;
+    var oy = pad + ay + 0.6;   // uy boshlanadigan y (tepada ayvon)
+    function X(x) { return Math.round((x + w / 2 + pad) * 1000) / 1000; }
+    function Y(z) { return Math.round((z + d / 2 + oy) * 1000) / 1000; }
+    var o = [];
+    o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + vbW + ' ' + vbH + '" width="' + Math.round(vbW * 60) + '" height="' + Math.round(vbH * 60) + '" font-family="Manrope, Arial, sans-serif">');
+    o.push('<rect x="0" y="0" width="' + vbW + '" height="' + vbH + '" fill="#fffdf8"/>');
+    // sarlavha
+    o.push('<text x="' + (vbW / 2) + '" y="0.75" font-size="0.48" font-weight="800" text-anchor="middle" fill="#0e3e34">' + (h.floorsCount === 2 ? (floorIndex + 1) + '-qavat rejasi' : 'Uy rejasi (1 qavat)') + '</text>');
+    // ayvon / terrasa
+    o.push('<rect x="' + X(-w / 2) + '" y="' + Y(-d / 2 - ay) + '" width="' + w + '" height="' + ay + '" fill="#f8eadb" stroke="#b98d5e" stroke-width="0.05" stroke-dasharray="0.25 0.15"/>');
+    o.push('<text x="' + X(0) + '" y="' + (Y(-d / 2 - ay / 2) + 0.15) + '" font-size="0.4" font-weight="700" text-anchor="middle" fill="#8a5a2b">' + (floorIndex === 0 ? 'AYVON (milliy ustunli terrasa)' : 'TERRASA (balkon)') + '</text>');
+    if (floorIndex === 0) {
+      var n = Math.max(3, Math.round(w / 2.6) + 1);
+      for (var i = 0; i < n; i++) {
+        var cx = -w / 2 + 0.25 + (w - 0.5) * i / (n - 1);
+        o.push('<circle cx="' + X(cx) + '" cy="' + Y(-d / 2 - ay + 0.2) + '" r="0.14" fill="#8a5a2b"/>');
+      }
+    }
+    // tashqi devor (to'q) + ichki maydon
+    o.push('<rect x="' + X(-w / 2) + '" y="' + Y(-d / 2) + '" width="' + w + '" height="' + d + '" fill="#3d3a36"/>');
+    var roomFill = function (r) {
+      if (/Sanuzel/.test(r.name)) return '#d6ecf3';
+      if (/Oshxona/.test(r.name)) return '#fbe8c0';
+      if (/Mehmonxona/.test(r.name)) return '#f6dccb';
+      if (/Koridor|Dahliz|Zina/.test(r.name)) return '#eeeae2';
+      return '#fdf3e4';
+    };
+    fl.rooms.forEach(function (r) {
+      o.push('<rect x="' + X(r.x0) + '" y="' + Y(r.z0) + '" width="' + Math.round((r.x1 - r.x0) * 1000) / 1000 + '" height="' + Math.round((r.z1 - r.z0) * 1000) / 1000 + '" fill="' + roomFill(r) + '"/>');
+      if (r.stairs) {
+        var steps = 9, sw = (r.x1 - r.x0) * 0.45;
+        for (var s = 0; s <= steps; s++) {
+          var zz = r.z0 + 0.2 + ((r.z1 - r.z0) - 0.4) * s / steps;
+          o.push('<line x1="' + X(r.x0 + 0.15) + '" y1="' + Y(zz) + '" x2="' + X(r.x0 + 0.15 + sw) + '" y2="' + Y(zz) + '" stroke="#9a8f80" stroke-width="0.04"/>');
+        }
+      }
+    });
+    // ichki devorlar (eshik bo'shliqlari bilan)
+    fl.walls.forEach(function (wl) {
+      var horiz = Math.abs(wl.z1 - wl.z0) < 1e-6;
+      var a0 = horiz ? Math.min(wl.x0, wl.x1) : Math.min(wl.z0, wl.z1);
+      var a1 = horiz ? Math.max(wl.x0, wl.x1) : Math.max(wl.z0, wl.z1);
+      var cur = a0, segs = [];
+      wl.gaps.slice().sort(function (p, q) { return p.c - q.c; }).forEach(function (gp) {
+        if (gp.c - gp.w / 2 > cur) segs.push([cur, gp.c - gp.w / 2]);
+        cur = Math.max(cur, gp.c + gp.w / 2);
+      });
+      if (cur < a1) segs.push([cur, a1]);
+      segs.forEach(function (sg) {
+        if (horiz) o.push('<rect x="' + X(sg[0]) + '" y="' + (Y(wl.z0) - IT / 2) + '" width="' + Math.round((sg[1] - sg[0]) * 1000) / 1000 + '" height="' + IT + '" fill="#3d3a36"/>');
+        else o.push('<rect x="' + (X(wl.x0) - IT / 2) + '" y="' + Y(sg[0]) + '" width="' + IT + '" height="' + Math.round((sg[1] - sg[0]) * 1000) / 1000 + '" fill="#3d3a36"/>');
+      });
+      // eshik yoylari
+      if (horiz) {
+        wl.gaps.forEach(function (gp) {
+          if (gp.w > 1.0) return;
+          var gx0 = gp.c - gp.w / 2;
+          var yy = Y(wl.z0);
+          o.push('<path d="M' + X(gx0) + ' ' + yy + ' L' + X(gx0) + ' ' + (yy - gp.w) + ' A ' + gp.w + ' ' + gp.w + ' 0 0 1 ' + X(gx0 + gp.w) + ' ' + yy + '" fill="none" stroke="#8a7a66" stroke-width="0.03"/>');
+        });
+      }
+    });
+    // derazalar
+    fl.rooms.forEach(function (r) {
+      if (!r.win || r.entry || (floorIndex === 1 && r.terrace)) return;
+      var wW = r.small ? 0.7 : (r.stairs ? 0.8 : 1.3);
+      for (var k = 0; k < r.win; k++) {
+        var cx = r.x0 + (r.x1 - r.x0) * (k + 1) / (r.win + 1);
+        var zw = r.side === 'street' ? d / 2 - OT : -d / 2;
+        o.push('<rect x="' + X(cx - wW / 2) + '" y="' + Y(zw) + '" width="' + wW + '" height="' + OT + '" fill="#bfe1f3" stroke="#4f8fb3" stroke-width="0.03"/>');
+        o.push('<line x1="' + X(cx - wW / 2) + '" y1="' + (Y(zw) + OT / 2) + '" x2="' + X(cx + wW / 2) + '" y2="' + (Y(zw) + OT / 2) + '" stroke="#4f8fb3" stroke-width="0.03"/>');
+      }
+    });
+    // yon derazalar
+    var streetRooms = fl.rooms.filter(function (r) { return r.row === 'street'; });
+    [streetRooms[0], streetRooms[streetRooms.length - 1]].forEach(function (r, idx) {
+      if (!r || r.small || r.stairs) return;
+      var xw = idx === 0 ? -w / 2 : w / 2 - OT;
+      var zc = (r.z0 + r.z1) / 2;
+      o.push('<rect x="' + X(xw) + '" y="' + Y(zc - 0.6) + '" width="' + OT + '" height="1.2" fill="#bfe1f3" stroke="#4f8fb3" stroke-width="0.03"/>');
+    });
+    // kirish eshigi
+    fl.rooms.forEach(function (r) {
+      if (!(r.entry || (floorIndex === 1 && r.terrace))) return;
+      var cx = (r.x0 + r.x1) / 2;
+      o.push('<rect x="' + X(cx - 0.55) + '" y="' + Y(-d / 2) + '" width="1.1" height="' + OT + '" fill="#fdf3e4"/>');
+      o.push('<path d="M' + X(cx - 0.55) + ' ' + Y(-d / 2 + OT) + ' L' + X(cx - 0.55) + ' ' + Y(-d / 2 + OT + 1.0) + ' A 1 1 0 0 0 ' + X(cx + 0.45) + ' ' + Y(-d / 2 + OT) + '" fill="none" stroke="#a8471f" stroke-width="0.04"/>');
+    });
+    // xona yozuvlari
+    fl.rooms.forEach(function (r) {
+      var cx = X((r.x0 + r.x1) / 2), cy = Y((r.z0 + r.z1) / 2);
+      var rw = r.x1 - r.x0;
+      var f = Math.max(0.22, Math.min(0.42, rw / (r.name.length * 0.62)));
+      if (r.corridor) {
+        o.push('<text x="' + cx + '" y="' + (cy + f * 0.35) + '" font-size="' + f + '" font-weight="700" text-anchor="middle" fill="#6b625a">Koridor · ' + fmtM(r.netW) + '×' + fmtM(r.netD) + ' m</text>');
+        return;
+      }
+      o.push('<text x="' + cx + '" y="' + (cy - f * 0.3) + '" font-size="' + f + '" font-weight="800" text-anchor="middle" fill="#1e293b">' + esc(r.name) + '</text>');
+      o.push('<text x="' + cx + '" y="' + (cy + f * 0.75) + '" font-size="' + (f * 0.82) + '" font-weight="600" text-anchor="middle" fill="#475569">' + fmtM(r.netW) + ' × ' + fmtM(r.netD) + ' m</text>');
+      o.push('<text x="' + cx + '" y="' + (cy + f * 1.65) + '" font-size="' + (f * 0.78) + '" font-weight="700" text-anchor="middle" fill="#a8471f">' + fmtM(r.area) + ' m²</text>');
+    });
+    // umumiy o'lchamlar
+    var by = Y(d / 2) + 0.9;
+    o.push('<line x1="' + X(-w / 2) + '" y1="' + by + '" x2="' + X(w / 2) + '" y2="' + by + '" stroke="#a8471f" stroke-width="0.04"/>');
+    o.push('<line x1="' + X(-w / 2) + '" y1="' + (by - 0.3) + '" x2="' + X(-w / 2) + '" y2="' + (by + 0.3) + '" stroke="#a8471f" stroke-width="0.04"/>');
+    o.push('<line x1="' + X(w / 2) + '" y1="' + (by - 0.3) + '" x2="' + X(w / 2) + '" y2="' + (by + 0.3) + '" stroke="#a8471f" stroke-width="0.04"/>');
+    o.push('<text x="' + X(0) + '" y="' + (by + 0.62) + '" font-size="0.42" font-weight="800" text-anchor="middle" fill="#a8471f">' + fmtM(w) + ' m</text>');
+    var bx = X(w / 2) + 0.9;
+    o.push('<line x1="' + bx + '" y1="' + Y(-d / 2) + '" x2="' + bx + '" y2="' + Y(d / 2) + '" stroke="#a8471f" stroke-width="0.04"/>');
+    o.push('<line x1="' + (bx - 0.3) + '" y1="' + Y(-d / 2) + '" x2="' + (bx + 0.3) + '" y2="' + Y(-d / 2) + '" stroke="#a8471f" stroke-width="0.04"/>');
+    o.push('<line x1="' + (bx - 0.3) + '" y1="' + Y(d / 2) + '" x2="' + (bx + 0.3) + '" y2="' + Y(d / 2) + '" stroke="#a8471f" stroke-width="0.04"/>');
+    o.push('<text x="' + (bx + 0.55) + '" y="' + Y(0) + '" font-size="0.42" font-weight="800" text-anchor="middle" fill="#a8471f" transform="rotate(90 ' + (bx + 0.55) + ' ' + Y(0) + ')">' + fmtM(d) + ' m</text>');
+    o.push('<text x="' + X(0) + '" y="' + (vbH - 0.15) + '" font-size="0.3" font-weight="700" text-anchor="middle" fill="#64748b">↓ Ko‘cha tomoni</text>');
+    o.push('</svg>');
+    return o.join('');
+  }
+
+  function renderSitePlan() { $('sitePlan').innerHTML = sitePlanSVG(layout); }
+
+  function renderPlanPanel() {
+    var h = layout.items.house;
+    if (!h) { $('planPanel').classList.add('hidden'); return; }
+    var fi = Math.min(state.planFloor, h.floorsCount) - 1;
+    $('planSvg').innerHTML = housePlanSVG(layout, fi);
+    var fl = h.rooms.floors[fi];
+    var living = fl.rooms.filter(function (r) { return !r.corridor; }).reduce(function (s, r) { return s + r.area; }, 0);
+    $('planMeta').textContent = (h.floorsCount === 2 ? (fi + 1) + '-qavat · ' : '') + fmtM(h.w) + '×' + fmtM(h.d) + ' m · ' + fmtM(living) + ' m²';
+  }
+
+  /* ------------------------------------------------------------------
+     7. Planirovka rejimi
+  ------------------------------------------------------------------ */
+  function setPlanMode(on) {
+    if (on && !layout.items.house) {
+      toast('Avval “Asosiy yashash uyi”ni yoqing');
+      haptic('warning');
+      return;
+    }
+    planMode = on;
+    planTarget = on ? 1 : 0;
+    var btn = $('btnPlan');
+    btn.classList.toggle('active', on);
+    btn.querySelector('span:last-child').textContent = on ? 'Tashqi ko‘rinishga qaytish' : 'Ichki xonalar (Planirovka)';
+    $('planPanel').classList.toggle('hidden', !on);
+    var two = layout.items.house && layout.items.house.floorsCount === 2;
+    $('floorSwitch').classList.toggle('hidden', !(on && two));
+    if (on) {
+      if (!two) state.planFloor = 1;
+      syncFloorSwitch();
+      renderPlanPanel();
+      planView();
+    } else {
+      homeView(true);
+    }
+    updateBackButton();
+    haptic('impact');
+  }
+  function syncFloorSwitch() {
+    qsa('#floorSwitch button').forEach(function (b) {
+      b.classList.toggle('active', Number(b.getAttribute('data-floor')) === state.planFloor);
+    });
+  }
+
+  /* ------------------------------------------------------------------
+     8. UI hodisalari
+  ------------------------------------------------------------------ */
+  function setActive(selector, attr, value) {
+    qsa(selector).forEach(function (el) {
+      el.classList.toggle('active', String(el.getAttribute(attr)) === String(value));
+    });
+  }
+
+  function syncUI() {
+    // sotix presetlari
+    qsa('#sotixPresets .preset').forEach(function (b) {
+      b.classList.toggle('active', Number(b.getAttribute('data-w')) === state.width && Number(b.getAttribute('data-d')) === state.depth);
+    });
+    if (document.activeElement !== $('widthInput')) $('widthInput').value = state.width;
+    if (document.activeElement !== $('depthInput')) $('depthInput').value = state.depth;
+    $('keepArea').checked = !!state.keepArea;
+    // binolar
+    qsa('[data-b]').forEach(function (inp) {
+      var k = inp.getAttribute('data-b');
+      inp.checked = !!state.buildings[k];
+      var card = document.querySelector('[data-card="' + k + '"]');
+      if (card) card.classList.toggle('on', !!state.buildings[k]);
+    });
+    $('houseOptions').classList.toggle('hidden', !state.buildings.house);
+    $('barnOptions').classList.toggle('hidden', !state.buildings.barn);
+    setActive('[data-house]', 'data-house', state.houseType);
+    setActive('[data-barnmat]', 'data-barnmat', state.barnMaterial);
+    setActive('[data-fencemat]', 'data-fencemat', state.fenceMaterial);
+    setActive('[data-facade]', 'data-facade', state.facade);
+    setActive('[data-roof]', 'data-roof', state.roof);
+    qsa('[data-h]').forEach(function (b) {
+      b.classList.toggle('active', Number(b.getAttribute('data-h')) === state.wallHeight);
+    });
+    $('btnLabels').classList.toggle('off', !state.showLabels);
+  }
+
+  function setSize(w, d, opts) {
+    w = clamp(r1(w * 2) / 2 || 8, 8, 100);
+    d = clamp(Math.round(d * 10) / 10 || 8, 8, 150);
+    var changed = w !== state.width || d !== state.depth;
+    state.width = w;
+    state.depth = d;
+    if (opts && opts.debounce) { syncUI(); updateStructureDebounced(); }
+    else update('structure');
+    if (changed && !(opts && opts.keepCamera)) {
+      setTimeout(function () { homeView(true); }, opts && opts.debounce ? 320 : 0);
+    }
+  }
+
+  function applySotix(v) {
+    v = Number(String(v).replace(',', '.'));
+    if (!isFinite(v) || v < 1.5 || v > 100) {
+      toast('Sotix 1,5 dan 100 gacha bo‘lishi kerak');
+      $('sotixInput').classList.add('invalid');
+      haptic('error');
+      return;
+    }
+    $('sotixInput').classList.remove('invalid');
+    var area = v * 100;
+    var w = Math.max(8, Math.round(Math.sqrt(area / 1.5) * 2) / 2);
+    var d = area / w;
+    if (d < 8) { d = 8; w = area / 8; }
+    if (d > 150) { d = 150; w = area / 150; }
+    setSize(w, Math.round(d * 10) / 10);
+    haptic();
+    toast(fmtM(v) + ' sotix: ' + fmtM(state.width) + ' × ' + fmtM(state.depth) + ' m');
+  }
+
+  function bindUI() {
+    // Tablar
+    qsa('#tabs .tab').forEach(function (t) {
+      t.addEventListener('click', function () {
+        var name = t.getAttribute('data-tab');
+        setActive('#tabs .tab', 'data-tab', name);
+        qsa('.pane').forEach(function (p) { p.classList.toggle('active', p.getAttribute('data-pane') === name); });
+        haptic();
+      });
+    });
+
+    // Sotix presetlari
+    qsa('#sotixPresets .preset').forEach(function (b) {
+      b.addEventListener('click', function () {
+        setSize(Number(b.getAttribute('data-w')), Number(b.getAttribute('data-d')));
+        $('sotixInput').value = '';
+        haptic();
+      });
+    });
+    $('sotixApply').addEventListener('click', function () { applySotix($('sotixInput').value); });
+    $('sotixInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); applySotix($('sotixInput').value); $('sotixInput').blur(); } });
+
+    // Eni / bo'yi
+    function onDim(which, value, debounced) {
+      var v = Number(String(value).replace(',', '.'));
+      if (!isFinite(v) || v <= 0) return;
+      var w = state.width, d = state.depth;
+      var area = w * d;
+      if (which === 'width') { w = v; if (state.keepArea) d = area / clamp(v, 8, 100); }
+      else { d = v; if (state.keepArea) w = area / clamp(v, 8, 150); }
+      setSize(w, d, { debounce: debounced });
+    }
+    $('widthInput').addEventListener('change', function () { onDim('width', this.value, false); });
+    $('depthInput').addEventListener('change', function () { onDim('depth', this.value, false); });
+    $('widthInput').addEventListener('input', function () { if (Number(this.value) >= 8) onDim('width', this.value, true); });
+    $('depthInput').addEventListener('input', function () { if (Number(this.value) >= 8) onDim('depth', this.value, true); });
+    qsa('[data-step]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var which = b.getAttribute('data-step');
+        var delta = Number(b.getAttribute('data-delta'));
+        onDim(which, state[which] + delta, true);
+        haptic();
+      });
+    });
+    $('keepArea').addEventListener('change', function () { state.keepArea = this.checked; saveState(); });
+
+    // Binolar
+    qsa('[data-b]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        state.buildings[inp.getAttribute('data-b')] = inp.checked;
+        haptic();
+        update('structure');
+        var name = inp.closest('.toggle-card').querySelector('.toggle-title').textContent;
+        toast((inp.checked ? '✅ Qo‘shildi: ' : '❌ O‘chirildi: ') + name, 1600);
+      });
+    });
+    qsa('[data-house]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.houseType = b.getAttribute('data-house');
+        state.planFloor = 1;
+        haptic();
+        update('structure');
+        if (planMode) setPlanMode(true);
+      });
+    });
+    qsa('[data-barnmat]').forEach(function (b) {
+      b.addEventListener('click', function () { state.barnMaterial = b.getAttribute('data-barnmat'); haptic(); update('structure'); });
+    });
+    qsa('[data-fencemat]').forEach(function (b) {
+      b.addEventListener('click', function () { state.fenceMaterial = b.getAttribute('data-fencemat'); haptic(); update('structure'); });
+    });
+
+    // Dizayn
+    qsa('[data-facade]').forEach(function (b) {
+      b.addEventListener('click', function () { state.facade = b.getAttribute('data-facade'); haptic(); update('material'); });
+    });
+    qsa('[data-roof]').forEach(function (b) {
+      b.addEventListener('click', function () { state.roof = b.getAttribute('data-roof'); haptic(); update('material'); });
+    });
+    qsa('[data-h]').forEach(function (b) {
+      b.addEventListener('click', function () { state.wallHeight = Number(b.getAttribute('data-h')); haptic(); update('structure'); });
+    });
+
+    // Narxlar
+    $('laborPct').addEventListener('input', function () {
+      var v = Number(this.value);
+      if (isFinite(v) && v >= 0) { state.percents.labor = v; update('prices'); }
+    });
+    $('extraPct').addEventListener('input', function () {
+      var v = Number(this.value);
+      if (isFinite(v) && v >= 0) { state.percents.extra = v; update('prices'); }
+    });
+    $('resetPrices').addEventListener('click', function () {
+      state.prices = clone(HovliCalc.DEFAULT_PRICES);
+      state.percents = clone(HovliCalc.DEFAULT_PERCENTS);
+      buildPriceEditor();
+      update('prices');
+      toast('Standart narxlar tiklandi');
+      haptic('success');
+    });
+
+    // Sahna tugmalari
+    $('btnPlan').addEventListener('click', function () { setPlanMode(!planMode); });
+    $('btnLabels').addEventListener('click', function () {
+      state.showLabels = !state.showLabels;
+      updateLabelVisibility();
+      needsRender = true;
+      syncUI(); saveState(); haptic();
+    });
+    $('btnTop').addEventListener('click', function () { topView(); haptic(); });
+    $('btnReset').addEventListener('click', function () { if (planMode) planView(); else homeView(true); haptic(); });
+    qsa('#floorSwitch button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.planFloor = Number(b.getAttribute('data-floor'));
+        syncFloorSwitch();
+        if (hovliGroup) HovliModels.applyPlanMode(hovliGroup, easeInOut(planT), state.planFloor);
+        needsRender = true;
+        renderPlanPanel();
+        planView();
+        haptic();
+      });
+    });
+
+    // Buyurtma, kadastr, PDF
+    $('btnOrder').addEventListener('click', function () { openOrder('order'); });
+    $('bbOrder').addEventListener('click', function () { openOrder('order'); });
+    $('btnKadastr').addEventListener('click', function () { openOrder('kadastr'); });
+    $('btnPdf').addEventListener('click', onPdfClick);
+    $('btnPdf2').addEventListener('click', onPdfClick);
+    qsa('#orderModal [data-close]').forEach(function (el) { el.addEventListener('click', closeOrder); });
+    $('orderForm').addEventListener('submit', function (e) { e.preventDefault(); submitOrder(); });
+    $('custPhone').addEventListener('input', function () {
+      var digits = this.value.replace(/\D/g, '');
+      if (digits.indexOf('998') === 0 && digits.length > 9) digits = digits.slice(3);
+      digits = digits.slice(0, 9);
+      var f = digits;
+      if (digits.length > 2) f = digits.slice(0, 2) + ' ' + digits.slice(2);
+      if (digits.length > 5) f = digits.slice(0, 2) + ' ' + digits.slice(2, 5) + ' ' + digits.slice(5);
+      if (digits.length > 7) f = digits.slice(0, 2) + ' ' + digits.slice(2, 5) + ' ' + digits.slice(5, 7) + ' ' + digits.slice(7);
+      this.value = f;
+      this.parentNode.classList.remove('invalid');
+      $('errPhone').classList.add('hidden');
+    });
+    $('custName').addEventListener('input', function () {
+      this.classList.remove('invalid');
+      $('errName').classList.add('hidden');
+    });
+  }
+
+  /* ------------------------------------------------------------------
+     9. BUYURTMA (Telegram botga sendData)
+  ------------------------------------------------------------------ */
+  var orderType = 'order';
+
+  function buildingNames() {
+    var b = state.buildings, out = [];
+    if (b.house) out.push('Asosiy uy (' + (state.houseType === '2floor' ? '2 qavatli' : '1 qavatli') + ' + ayvon)');
+    if (b.kitchen) out.push('Yozgi/qishki oshxona + Tandirxona');
+    if (b.barn) out.push('Molxona/Qo‘yxona + Omborxona (' + (state.barnMaterial === 'gisht' ? 'g‘isht' : 'shlakoblok') + ')');
+    if (b.garage) out.push('Darvozaxona + Naves');
+    if (b.bath) out.push('Tashqi sanuzel/Hammom');
+    if (b.garden) out.push('Bog‘ / Uzum ishkomi');
+    out.push('Zabor (' + (state.fenceMaterial === 'gisht' ? 'g‘isht' : 'shlakoblok') + ')');
+    return out;
+  }
+
+  function openOrder(type) {
+    orderType = type;
+    var isK = type === 'kadastr';
+    $('orderTitle').textContent = isK ? '🏛 Kadastrga o‘tadigan muhrli loyiha' : '📝 Loyihaga buyurtma berish';
+    $('orderSub').textContent = isK
+      ? 'APZ, ruxsatnoma va kadastr pasporti uchun rasmiy muhrli loyiha tayyorlab beramiz.'
+      : 'Mutaxassisimiz siz bilan tez orada bog‘lanadi.';
+    $('orderSummary').innerHTML =
+      '📏 <b>' + fmtM(layout.sotix) + ' sotix</b> (' + fmtM(layout.W) + ' × ' + fmtM(layout.D) + ' m)<br>' +
+      '🏗 ' + esc(buildingNames().join(', ')) + '<br>' +
+      '🎨 ' + esc(HovliModels.FACADES[state.facade].name) + ', tom: ' + esc(HovliModels.ROOFS[state.roof].name) + ', ' + fmtM(state.wallHeight) + ' m<br>' +
+      '💰 Korobka smetasi: <b>' + money(calc.grand) + '</b>';
+    if (!$('custName').value && tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+      var u = tg.initDataUnsafe.user;
+      $('custName').value = [u.first_name, u.last_name].filter(Boolean).join(' ').slice(0, 60);
+    }
+    $('orderModal').classList.remove('hidden');
+    updateBackButton();
+    haptic('impact');
+  }
+  function closeOrder() {
+    $('orderModal').classList.add('hidden');
+    updateBackButton();
+  }
+
+  function buildPayload(name, phone, comment) {
+    var mats = {};
+    Object.keys(calc.totals).forEach(function (k) { mats[k] = [calc.totals[k], MAT_BY_KEY[k].unit]; });
+    return {
+      type: orderType,
+      name: name,
+      phone: phone,
+      comment: comment,
+      sotix: layout.sotix,
+      width: layout.W,
+      depth: layout.D,
+      house_type: state.buildings.house ? (state.houseType === '2floor' ? '2 qavatli' : '1 qavatli') : null,
+      buildings: buildingNames(),
+      facade: HovliModels.FACADES[state.facade].name,
+      roof: HovliModels.ROOFS[state.roof].name,
+      wall_height: state.wallHeight,
+      materials_total: calc.materialsCost,
+      labor_total: calc.labor,
+      extra_total: calc.extra,
+      total: calc.grand,
+      materials: mats
+    };
+  }
+  function orderText(p) {
+    return (p.type === 'kadastr' ? 'KADASTR LOYIHA ARIZASI' : 'LOYIHA BUYURTMASI') + '\n' +
+      'Ism: ' + p.name + '\nTelefon: ' + p.phone + '\n' +
+      'Yer: ' + p.sotix + ' sotix (' + p.width + 'x' + p.depth + ' m)\n' +
+      'Binolar: ' + p.buildings.join(', ') + '\n' +
+      'Smeta: ' + money(p.total) + (p.comment ? '\nIzoh: ' + p.comment : '');
+  }
+  function utf8Len(str) { return unescape(encodeURIComponent(str)).length; }
+
+  function submitOrder() {
+    var name = $('custName').value.trim();
+    var digits = $('custPhone').value.replace(/\D/g, '');
+    var comment = $('custComment').value.trim();
+    var ok = true;
+    if (name.length < 2) { $('custName').classList.add('invalid'); $('errName').classList.remove('hidden'); ok = false; }
+    if (digits.length !== 9) { $('custPhone').parentNode.classList.add('invalid'); $('errPhone').classList.remove('hidden'); ok = false; }
+    if (!ok) { haptic('error'); return; }
+    var phone = '+998' + digits;
+    var payload = buildPayload(name, phone, comment);
+    var data = JSON.stringify(payload);
+    // Telegram sendData chegarasi — 4096 bayt
+    while (utf8Len(data) > 4000 && payload.comment.length > 0) {
+      payload.comment = payload.comment.slice(0, Math.max(0, payload.comment.length - 40));
+      data = JSON.stringify(payload);
+    }
+    if (utf8Len(data) > 4000) { delete payload.materials; data = JSON.stringify(payload); }
+
+    var launchedFromKeyboard = inTelegram && !(tg.initDataUnsafe && tg.initDataUnsafe.query_id);
+    if (inTelegram && launchedFromKeyboard && typeof tg.sendData === 'function') {
+      try {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* e'tiborsiz */ }
+        haptic('success');
+        if (tg.disableClosingConfirmation) { try { tg.disableClosingConfirmation(); } catch (e) { /* */ } }
+        tg.sendData(data); // ma'lumot botga yuboriladi va Mini App yopiladi
+        return;
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    // Zaxira yo'l: Mini App inline/menu tugmasi orqali yoki brauzerda ochilgan
+    var text = orderText(payload);
+    copyText(text);
+    var msg = 'Buyurtma ma’lumotlari nusxalandi. Uni to‘g‘ridan-to‘g‘ri yuborish uchun ilovani botdagi pastki «🏠 3D Hovli-Uy Konstruktorini Ochish» tugmasi orqali oching yoki ' + PHONE_DISPLAY + ' raqamiga qo‘ng‘iroq qiling.';
+    if (inTelegram && tg.showPopup && tg.isVersionAtLeast && tg.isVersionAtLeast('6.2')) {
+      tg.showPopup({
+        title: 'Buyurtma',
+        message: msg.slice(0, 250),
+        buttons: [{ id: 'call', type: 'default', text: '📞 Qo‘ng‘iroq' }, { id: 'close', type: 'close' }]
+      }, function (id) { if (id === 'call') window.location.href = 'tel:' + PHONE_TEL; });
+    } else {
+      if (window.confirm(msg + '\n\nHozir qo‘ng‘iroq qilasizmi?')) window.location.href = 'tel:' + PHONE_TEL;
+    }
+    haptic('warning');
+    closeOrder();
+  }
+  function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).catch(function () { fallbackCopy(text); }); return; }
+    } catch (e) { /* */ }
+    fallbackCopy(text);
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) { /* */ }
+    document.body.removeChild(ta);
+  }
+
+  /* ------------------------------------------------------------------
+     10. PDF (html2pdf.js) — A4 chizma va smeta
+  ------------------------------------------------------------------ */
+  function svgToPng(svg, maxW) {
+    return new Promise(function (resolve) {
+      if (!svg) { resolve(null); return; }
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var ratio = img.height / img.width;
+          var w = Math.min(maxW || 1400, img.width || maxW || 1400);
+          var c = document.createElement('canvas');
+          c.width = w; c.height = Math.round(w * ratio);
+          var ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/png'));
+        } catch (e) { resolve(null); }
+      };
+      img.onerror = function () { resolve(null); };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    });
+  }
+  function snapshot3D() {
+    if (!sceneReady) return null;
+    try {
+      renderer.render(scene, camera);
+      return renderer.domElement.toDataURL('image/jpeg', 0.9);
+    } catch (e) { return null; }
+  }
+
+  function buildPdfHtml(imgs) {
+    var it = layout.items;
+    var date = new Date();
+    var dstr = ('0' + date.getDate()).slice(-2) + '.' + ('0' + (date.getMonth() + 1)).slice(-2) + '.' + date.getFullYear();
+    var rowsB = calc.buildings.map(function (b, i) {
+      var size = '';
+      if (b.key === 'house') size = fmtM(it.house.w) + '×' + fmtM(it.house.d) + ' m + ayvon ' + fmtM(it.house.ayvon) + ' m';
+      else if (b.key === 'kitchen') size = fmtM(it.kitchen.w) + '×' + fmtM(it.kitchen.d) + ' m';
+      else if (b.key === 'barn') size = fmtM(it.barn.w + it.barn.ow) + '×' + fmtM(it.barn.d) + ' m';
+      else if (b.key === 'garage') size = fmtM(it.garage.w) + '×' + fmtM(it.garage.d) + ' m';
+      else if (b.key === 'bath') size = fmtM(it.bath.w) + '×' + fmtM(it.bath.d) + ' m';
+      else if (b.key === 'garden') size = it.garden.ishkom ? 'ishkom ' + fmtM(it.garden.ishkom.x1 - it.garden.ishkom.x0) + '×' + fmtM(it.garden.ishkom.z1 - it.garden.ishkom.z0) + ' m' : '—';
+      else if (b.key === 'fence') size = fmtM(b.info.length) + ' m, h=2,2 m';
+      return '<tr><td>' + (i + 1) + '</td><td>' + esc(b.name) + '</td><td>' + size + '</td><td class="r">' + num(b.cost) + '</td></tr>';
+    }).join('');
+    var rowsM = HovliCalc.MATERIALS.filter(function (m) { return calc.totals[m.key]; }).map(function (m) {
+      var q = calc.totals[m.key];
+      return '<tr><td>' + esc(m.name) + '</td><td class="r">' + num(q) + ' ' + m.unit + '</td><td class="r">' + num(state.prices[m.key]) + '</td><td class="r">' + num(q * state.prices[m.key]) + '</td></tr>';
+    }).join('');
+    var roomsRows = '';
+    if (it.house) {
+      it.house.rooms.floors.forEach(function (fl, fi) {
+        fl.rooms.forEach(function (r) {
+          roomsRows += '<tr><td>' + (it.house.floorsCount === 2 ? (fi + 1) + '-qavat' : '1-qavat') + '</td><td>' + esc(r.name) + '</td><td class="r">' + fmtM(r.netW) + ' × ' + fmtM(r.netD) + ' m</td><td class="r">' + fmtM(r.area) + ' m²</td></tr>';
+        });
+      });
+    }
+    var head = function (title) {
+      return '<div class="pdf-head"><div><h1>' + title + '</h1><p>3D Hovli-Uy Konstruktori · Sana: ' + dstr + '</p></div>' +
+        '<div class="pdf-phone"><span>Katta va individual loyihalar uchun</span><b>📞 ' + PHONE_DISPLAY + '</b><span>' + PHONE_TEL + '</span></div></div>';
+    };
+    var html = '';
+    // 1-sahifa
+    html += '<div class="pdf-page">';
+    html += head('Hovli loyihasi va smeta');
+    html += '<div class="pdf-h2">Loyiha parametrlari</div>';
+    html += '<div class="pdf-grid"><div><table class="pdf-kv">' +
+      '<tr><td>Yer maydoni</td><td>' + fmtM(layout.sotix) + ' sotix (' + num(layout.W * layout.D) + ' m²)</td></tr>' +
+      '<tr><td>Eni × bo‘yi</td><td>' + fmtM(layout.W) + ' × ' + fmtM(layout.D) + ' m</td></tr>' +
+      '<tr><td>Asosiy uy</td><td>' + (it.house ? (it.house.floorsCount === 2 ? '2 qavatli' : '1 qavatli') + ', ' + fmtM(it.house.w) + '×' + fmtM(it.house.d) + ' m' : 'yo‘q') + '</td></tr>' +
+      '<tr><td>Fasad</td><td>' + esc(HovliModels.FACADES[state.facade].name) + '</td></tr>' +
+      '<tr><td>Tom rangi</td><td>' + esc(HovliModels.ROOFS[state.roof].name) + '</td></tr>' +
+      '<tr><td>Devor balandligi</td><td>' + fmtM(state.wallHeight) + ' m</td></tr>' +
+      '<tr><td>Qurilish zichligi</td><td>' + Math.round(layout.density * 100) + '%</td></tr>' +
+      '<tr><td>Zabor / molxona materiali</td><td>' + (state.fenceMaterial === 'gisht' ? 'G‘isht' : 'Shlakoblok') + ' / ' + (state.barnMaterial === 'gisht' ? 'G‘isht' : 'Shlakoblok') + '</td></tr>' +
+      '</table></div>' +
+      '<div class="pdf-box">' + (imgs.shot ? '<img src="' + imgs.shot + '" alt="3D">' : '<p style="font-size:11px;color:#94a3b8;text-align:center;padding:40px 0">3D ko‘rinish mavjud emas</p>') + '</div></div>';
+    html += '<div class="pdf-h2">2D hovli bosh rejasi</div>';
+    html += '<div class="pdf-box" style="text-align:center">' + (imgs.site ? '<img src="' + imgs.site + '" alt="Bosh reja" style="width:auto;max-width:100%;max-height:470px;margin:0 auto;display:inline-block">' : '') + '</div>';
+    if (layout.warnings.length) {
+      html += '<div style="margin-top:10px;font-size:10.5px;color:#7a4b00;background:#fff4dc;border:1px solid #f3d491;border-radius:8px;padding:8px 10px">' +
+        layout.warnings.map(function (w) { return '⚠ ' + esc(w.text); }).join('<br>') + '</div>';
+    }
+    html += '</div>';
+
+    // 2-sahifa: uy planirovkasi
+    if (it.house) {
+      html += '<div class="pdf-page">';
+      html += head('Uy planirovkasi (2D chizma)');
+      html += '<div class="pdf-grid" style="grid-template-columns:' + (imgs.plans.length > 1 ? '1fr 1fr' : '1fr') + '">';
+      imgs.plans.forEach(function (p) {
+        if (p) html += '<div class="pdf-box" style="text-align:center"><img src="' + p + '" alt="Plan" style="width:auto;max-width:100%;max-height:' + (imgs.plans.length === 1 ? '560' : '520') + 'px;display:inline-block"></div>';
+      });
+      html += '</div>';
+      html += '<div class="pdf-h2">Xonalar eksplikatsiyasi</div>';
+      html += '<table class="pdf-table"><thead><tr><th>Qavat</th><th>Xona</th><th class="r">O‘lcham (sof)</th><th class="r">Maydon</th></tr></thead><tbody>' + roomsRows + '</tbody></table>';
+      html += '<p class="pdf-foot">Tashqi devor 380 mm (1,5 g‘isht), ichki devor 250 mm (1 g‘isht). Seysmik belbog‘ (armopoyas) har qavatda. Tom nishabi 25°.</p>';
+      html += '</div>';
+    }
+
+    // 3-sahifa: materiallar va jami
+    html += '<div class="pdf-page">';
+    html += head('Materiallar va smeta (Korobka)');
+    html += '<div class="pdf-h2">Binolar ro‘yxati va alohida hisob</div>';
+    html += '<table class="pdf-table"><thead><tr><th>#</th><th>Bino</th><th>O‘lchami</th><th class="r">Narxi (so‘m)</th></tr></thead><tbody>' + rowsB + '</tbody></table>';
+    html += '<div class="pdf-h2">Umumiy materiallar jadvali</div>';
+    html += '<table class="pdf-table"><thead><tr><th>Material</th><th class="r">Miqdor</th><th class="r">Narx (so‘m)</th><th class="r">Summa (so‘m)</th></tr></thead><tbody>' + rowsM +
+      '<tr><td colspan="3"><b>Materiallar jami</b></td><td class="r"><b>' + num(calc.materialsCost) + '</b></td></tr>' +
+      '<tr><td colspan="3">Ish haqi (' + state.percents.labor + '%)</td><td class="r">' + num(calc.labor) + '</td></tr>' +
+      '<tr><td colspan="3">Transport / kutilmagan xarajatlar (' + state.percents.extra + '%)</td><td class="r">' + num(calc.extra) + '</td></tr>' +
+      '</tbody></table>';
+    html += '<div class="pdf-total"><span>“QORA SUVOQQACHA” (KOROBKA) UMUMIY XARAJAT:</span><b>' + money(calc.grand) + '</b></div>';
+    html += '<div class="pdf-h2">Kadastr va rasmiy hujjatlar</div>';
+    html += '<p style="font-size:10.5px;line-height:1.55;color:#334155;margin:0">1) Qurilishdan oldin tuman qurilish va arxitektura bo‘limidan <b>APZ</b> va qurilishga ruxsatnoma oling (my.gov.uz). ' +
+      '2) Uy, molxona, oshxona uchun muhrli loyiha tayyorlating. 3) Qurilish tugagach, <b>DXM</b> yoki <b>my.gov.uz</b> orqali binolarni kadastrga kiritib, <b>kadastr pasporti</b>ni rasmiylashtiring.</p>';
+    html += '<div class="pdf-contact"><div><div style="font-size:12px;font-weight:800;color:#0e3e34">Katta loyihalar, individual 3D dizayn va to‘liq chizmalar bo‘yicha bizga murojaat qiling!</div>' +
+      '<div style="font-size:10px;color:#64748b;margin-top:3px">Kadastrga o‘tadigan rasmiy muhrli loyiha · Individual 3D dizayn · To‘liq ishchi chizmalar</div></div>' +
+      '<div style="text-align:right"><b>📞 ' + PHONE_DISPLAY + '</b><div style="font-size:10px;color:#64748b">' + PHONE_TEL + '</div></div></div>';
+    html += '<p class="pdf-foot">* Hisob-kitoblar O‘zbekiston qurilish amaliyotidagi o‘rtacha me’yorlar asosida taxminiy tuzilgan (g‘isht 250×120×65 mm, beton M200, qorishma 1:4, Sement M400). ' +
+      'Aniq smeta uchun loyiha va joy sharoitini o‘rganish talab etiladi. Narxlar foydalanuvchi tomonidan kiritilgan.</p>';
+    html += '</div>';
+    return html;
+  }
+
+  var pdfBusy = false;
+  var restoreScroll = null;
+  function onPdfClick() {
+    if (inTelegram && (tg.platform === 'ios' || tg.platform === 'android') && tg.showPopup && tg.isVersionAtLeast && tg.isVersionAtLeast('6.2')) {
+      tg.showPopup({
+        title: 'PDF yuklab olish',
+        message: 'Ba’zi telefonlarda Telegram ichida fayl saqlash cheklangan. Agar PDF saqlanmasa, «Brauzerda ochish» ni tanlang.',
+        buttons: [
+          { id: 'here', type: 'default', text: '📄 Shu yerda' },
+          { id: 'browser', type: 'default', text: '🌐 Brauzerda ochish' },
+          { id: 'cancel', type: 'cancel' }
+        ]
+      }, function (id) {
+        if (id === 'here') generatePDF();
+        else if (id === 'browser') {
+          var base = location.href.split('#')[0];
+          tg.openLink(base + '#s=' + encodeStateForUrl() + '&pdf=1');
+        }
+      });
+      return;
+    }
+    generatePDF();
+  }
+
+  function generatePDF() {
+    if (pdfBusy) return;
+    if (!window.html2pdf) { toast('PDF kutubxonasi yuklanmadi. Internetni tekshiring.'); return; }
+    pdfBusy = true;
+    var btns = [$('btnPdf'), $('btnPdf2')];
+    btns.forEach(function (b) { b.disabled = true; });
+    toast('⏳ PDF tayyorlanmoqda…', 6000);
+    var imgs = { shot: null, site: null, plans: [] };
+    // 3D rasm: yorliqlarni vaqtincha ko'rsatib olamiz
+    imgs.shot = snapshot3D();
+    var tasks = [svgToPng(sitePlanSVG(layout), 1500).then(function (d) { imgs.site = d; })];
+    if (layout.items.house) {
+      layout.items.house.rooms.floors.forEach(function (fl, i) {
+        tasks.push(svgToPng(housePlanSVG(layout, i), 1300).then(function (d) { imgs.plans[i] = d; }));
+      });
+    }
+    Promise.all(tasks).then(function () {
+      var html = '<div id="pdfRoot" style="width:794px;background:#fff">' + buildPdfHtml(imgs) + '</div>';
+      // html2canvas sahifa skroli tufayli siljimasligi uchun vaqtincha tepaga chiqamiz
+      var prevScroll = window.pageYOffset || document.documentElement.scrollTop || 0;
+      window.scrollTo(0, 0);
+      restoreScroll = function () { window.scrollTo(0, prevScroll); };
+      var opt = {
+        margin: [0, 0, 0, 0],
+        filename: 'hovli-loyiha-' + String(layout.sotix).replace('.', '_') + '-sotix.pdf',
+        image: { type: 'jpeg', quality: 0.95 },
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 794, scrollX: 0, scrollY: 0, logging: false },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+        pagebreak: { mode: ['css'] }
+      };
+      return window.html2pdf().set(opt).from(html, 'string').save();
+    }).then(function () {
+      toast('✅ PDF yuklab olindi');
+      haptic('success');
+    }).catch(function (err) {
+      console.error(err);
+      toast('PDF yaratishda xatolik. Qayta urinib ko‘ring.');
+      haptic('error');
+    }).then(function () {
+      pdfBusy = false;
+      btns.forEach(function (b) { b.disabled = false; });
+      if (restoreScroll) { restoreScroll(); restoreScroll = null; }
+    });
+  }
+
+  /* ------------------------------------------------------------------
+     11. Ishga tushirish
+  ------------------------------------------------------------------ */
+  function start() {
+    initTelegram();
+    recompute();
+    bindUI();
+    buildPriceEditor();
+    renderAll();
+    syncUI();
+    var ok = initScene();
+    if (ok) {
+      rebuildScene();
+      homeView(false);
+      setTimeout(function () { $('loader').classList.add('done'); }, 250);
+    }
+    if (autoPdf) {
+      setTimeout(function () {
+        try { history.replaceState(null, '', location.href.split('#')[0]); } catch (e) { /* */ }
+        generatePDF();
+      }, 1200);
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+
+  // Diagnostika uchun (brauzer konsolida)
+  window.HovliApp = {
+    getState: function () { return clone(state); },
+    getLayout: function () { return layout; },
+    getCalc: function () { return calc; },
+    setPlanMode: function (on) { setPlanMode(on); }
+  };
+})();
