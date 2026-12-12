@@ -165,6 +165,14 @@
     var items = {};
     var H = s.wallHeight, nF = h.floorsCount;
     var perim = 2 * (h.w + h.d);
+    // P/G shaklli uy: old qanotlar
+    var wings = (h.rooms && h.rooms.wings) || [], A = (h.rooms && h.rooms.wingA) || 0;
+    var wingWs = wings.map(function (wg) { return wg.x1 - wg.x0 + 0.38; });
+    var wingSum = wingWs.reduce(function (a, b) { return a + b; }, 0);
+    var wingArea = wingWs.reduce(function (a, ww) { return a + Math.max(0, ww - 0.76) * A; }, 0);
+    perim += 2 * A * wings.length;
+    var ayW = Math.max(1, h.w - wingSum);
+    var hip = s.roofShape === 'hip';
     var info = { area: 0, rooms: 0 };
     var floorsInnerLen = 0;
     h.rooms.floors.forEach(function (fl, i) {
@@ -183,19 +191,23 @@
       concrete(items, beltLen * 0.38 * 0.25);
       add(items, 'armatura', beltLen * 4 * N.rebarWaste);
       if (i === 0) floorsInnerLen = fl.interiorLen;
-      info.area += (h.w - 0.76) * (h.d - 0.76);
+      info.area += (h.w - 0.76) * (h.d - 0.76) + (i === 0 ? wingArea : 0);
       info.rooms += fl.rooms.filter(function (r) { return /Yotoqxona|Mehmonxona|Oshxona/.test(r.name); }).length;
     });
     // Frontonlar (tom uchburchak devorlari)
-    var hr = (h.d / 2) * Math.tan(25 * Math.PI / 180);
-    wall(items, 'gisht', 2 * (h.d * hr / 2), 0.25);
+    var tg = Math.tan(25 * Math.PI / 180);
+    if (!hip) {
+      var hr = (h.d / 2) * tg;
+      wall(items, 'gisht', 2 * (h.d * hr / 2), 0.25);
+      wingWs.forEach(function (ww) { wall(items, 'gisht', ww * (ww / 2) * tg / 2, 0.25); });
+    }
     // Poydevor
     var fnd = s.foundation || {};
     var fW = clampN(fnd.w, 0.3, 1.2, 0.5), fH = clampN(fnd.h, 0.4, 2.5, 1.2);
     houseFoundation(items, perim, fW, fH, fnd.mat);
     houseFoundation(items, floorsInnerLen, Math.max(0.3, fW * 0.8), fH * 0.85, fnd.mat);
     // Pol tayyorlash (qum yostiq 0.1 m + beton 0.08 m)
-    var floorArea = (h.w - 0.76) * (h.d - 0.76);
+    var floorArea = (h.w - 0.76) * (h.d - 0.76) + wingArea;
     add(items, 'qum', floorArea * 0.1);
     concrete(items, floorArea * 0.08);
     // Qavatlararo monolit plita
@@ -210,15 +222,16 @@
       add(items, 'metall', 2 * h.ayvon + h.w); // terrasa panjarasi
     }
     // Tom
-    var roofArea = roofTimberGable(h.w, h.d, 25, 0.6);
-    var ayvonRoof = (h.w + 0.9) * (h.ayvon + 0.7);
+    var roofArea = roofTimberGable(h.w, h.d, 25, 0.6) * (hip ? 1.04 : 1);
+    wingWs.forEach(function (ww) { roofArea += (ww + 1.2) * (A + 0.6) / Math.cos(25 * Math.PI / 180) + (ww + 1.2) * 1.5; });
+    var ayvonRoof = (ayW + 0.9) * (h.ayvon + 0.7);
     add(items, 'tom', (roofArea + ayvonRoof) * 1.05);
     add(items, 'yogoch', (roofArea + ayvonRoof) * 0.025 + h.w * h.d * 0.02 * (nF === 1 ? 1 : 1));
     // Ayvon: supa (beton), ustunlar (yog'och)
-    concrete(items, h.w * h.ayvon * 0.12);
-    stripFoundation(items, h.w + 2 * h.ayvon, 0.4, 0.8, 4);
-    var cols = Math.max(3, Math.round(h.w / 2.6) + 1);
-    add(items, 'yogoch', cols * 0.2 * 0.2 * H + h.w * 0.3 * 0.22);
+    concrete(items, ayW * h.ayvon * 0.12);
+    stripFoundation(items, ayW + 2 * h.ayvon, 0.4, 0.8, 4);
+    var cols = Math.max(3, Math.round(ayW / 2.6) + 1);
+    add(items, 'yogoch', cols * 0.2 * 0.2 * H + ayW * 0.3 * 0.22);
     info.area = Math.round(info.area * 10) / 10;
     return { items: items, info: info };
   }
@@ -360,11 +373,13 @@
         q.wall -= (fl.windows + 2) * N.windowArea + fl.doors * 1.9 * 2;
       });
       var nF = h.floorsCount;
-      var perim = 2 * (h.w + h.d);
-      var hr = (h.d / 2) * Math.tan(25 * Math.PI / 180);
+      var wgs = h.rooms.wings || [], wA = h.rooms.wingA || 0;
+      var wSum = wgs.reduce(function (t, wg) { return t + wg.x1 - wg.x0 + 0.38; }, 0);
+      var perim = 2 * (h.w + h.d) + 2 * wA * wgs.length;
+      var hr = s.roofShape === 'hip' ? 0 : (h.d / 2) * Math.tan(25 * Math.PI / 180);
       var winTotal = h.rooms.floors.reduce(function (t, fl) { return t + fl.windows + 2; }, 0);
       q.facade += perim * (H * nF + 0.45 + (nF - 1) * 0.25) - winTotal * N.windowArea - N.doorArea + h.d * hr;
-      q.ayvon = h.w * h.ayvon;
+      q.ayvon = Math.max(1, h.w - wSum) * h.ayvon;
     }
     var k = L.items.kitchen;
     if (k) {

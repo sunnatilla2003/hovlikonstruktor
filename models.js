@@ -139,7 +139,11 @@
       return { name: String(r.name || 'Xona').slice(0, 24), w: clamp(Number(r.w) || 4, 2.0, 9), d: clamp(Number(r.d) || 5, 2.5, 9) };
     });
     var n = list.length, IT = INNER_T;
-    var dMax = list.reduce(function (m2, r) { return Math.max(m2, r.d); }, 0);
+    // Uy shakli: qator (to'g'ri), P (ikki chetida old qanot), G (bir chetida qanot)
+    var shape = p.shape === 'P' && n >= 3 ? 'P' : (p.shape === 'G' && n >= 2 ? 'G' : 'qator');
+    var A = clamp(Number(p.ayvonD) || 2.8, 1.5, 4);
+    var isWing = function (i) { return shape === 'P' ? (i === 0 || i === n - 1) : (shape === 'G' ? i === 0 : false); };
+    var dMax = list.reduce(function (m2, r, i) { return Math.max(m2, isWing(i) ? r.d - A : r.d); }, 3);
     var iw = list.reduce(function (t, r) { return t + r.w; }, 0) + (n - 1) * IT;
     var id = dMax;
     var ix0 = -iw / 2, ix1 = iw / 2, iz0 = -id / 2, iz1 = id / 2;
@@ -148,9 +152,11 @@
     list.forEach(function (r, i) {
       var x0 = i === 0 ? ix0 : x;
       var x1 = i === n - 1 ? ix1 : x0 + r.w + (i === 0 ? IT / 2 : IT);
-      var hasBack = dMax - r.d >= 1.2;
-      var zSplit = hasBack ? iz0 + r.d + IT / 2 : iz1;
-      rooms.push({ name: r.name, x0: x0, x1: x1, z0: iz0, z1: zSplit, row: 'yard', side: 'yard', win: 2, door: true });
+      var wing = isWing(i);
+      var rz0 = wing ? iz0 - A : iz0;
+      var hasBack = iz1 - (rz0 + r.d) >= 1.2;
+      var zSplit = hasBack ? rz0 + r.d + IT / 2 : iz1;
+      rooms.push({ name: r.name, x0: x0, x1: x1, z0: rz0, z1: zSplit, row: 'yard', side: 'yard', win: 2, door: !wing, wing: wing, wingSide: wing ? (i === 0 ? -1 : 1) : 0 });
       if (hasBack) {
         var bn = BACK_NAMES[backIdx++] || 'Kladovka';
         rooms.push({ name: bn, x0: x0, x1: x1, z0: zSplit, z1: iz1, row: 'street', side: 'street', win: 1, small: true });
@@ -169,7 +175,7 @@
     });
     var interiorLen = walls.reduce(function (s2, wl) { return s2 + Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0); }, 0);
     var windows = rooms.reduce(function (s2, r) { return s2 + (r.win || 0); }, 0);
-    var bedrooms = list.filter(function (r) { return !/Mehmon/i.test(r.name); }).length;
+    var bedrooms = list.filter(function (r) { return !/Mehmon|Dahliz|Oshxona|Kladovka|Sanuzel/i.test(r.name); }).length;
     return {
       floors: [{ index: 0, rooms: rooms, walls: walls, interiorLen: interiorLen, doors: interiorDoors + n - 1, windows: windows }],
       inner: { x0: ix0, x1: ix1, z0: iz0, z1: iz1 },
@@ -177,6 +183,9 @@
       d: id + 2 * OUTER_T,
       squeezed: false,
       milliy: true,
+      shape: shape,
+      wingA: shape === 'qator' ? 0 : A,
+      wings: rooms.filter(function (r) { return r.wing; }).map(function (r) { return { side: r.wingSide, x0: r.x0, x1: r.x1 }; }),
       totalArea: r1(totalArea),
       bedrooms: bedrooms,
       builtArea: 0, density: 0
@@ -288,7 +297,8 @@
   function houseParams(s) {
     return {
       houseType: s.houseType, bedrooms: s.bedrooms || 3, sizeClass: s.sizeClass || 'standard',
-      kabinet: !!s.kabinet, garderob: !!s.garderob, milliyRooms: s.milliyRooms
+      kabinet: !!s.kabinet, garderob: !!s.garderob, milliyRooms: s.milliyRooms,
+      shape: s.milliyShape || 'qator'
     };
   }
 
@@ -434,6 +444,7 @@
       }
       house.type = s.houseType;
       house.floorsCount = two ? 2 : 1;
+      house.hp.ayvonD = house.ayvon;
       house.rooms = computeRooms(house.hp, house.maxW, house.d);
       house.area = house.rooms.totalArea;
       res.items.house = house;
@@ -1059,6 +1070,50 @@
     return g;
   }
 
+  /* To'rt nishabli (vaalma) tom: konyok uzun tomon bo'ylab */
+  function hipRoof(M, w, d, baseY, pitchDeg, ov, roofMat) {
+    var g = new THREE.Group();
+    var along = w >= d;                       // konyok X bo'ylab
+    var Lw = (along ? w : d) + 2 * ov, Ld = (along ? d : w) + 2 * ov;
+    var tp = Math.tan(pitchDeg * Math.PI / 180);
+    var hgt = (Ld / 2) * tp;
+    var rh = Math.max(0, (Lw - Ld) / 2);      // konyokning yarim uzunligi
+    var a = Lw / 2, b = Ld / 2, y0 = baseY, y1 = baseY + hgt;
+    var slope = Math.hypot(b, hgt), slopeEnd = Math.hypot(a - rh, hgt);
+    var pos = [], uv = [];
+    function tri(p, q, r, up, uq, ur) { pos.push.apply(pos, p.concat(q, r)); uv.push.apply(uv, up.concat(uq, ur)); }
+    // old va orqa trapetsiyalar (u = eave bo'ylab, v = nishab bo'ylab)
+    [1, -1].forEach(function (sg) {
+      var e0 = [-a, y0, sg * b], e1 = [a, y0, sg * b], r0 = [-rh, y1, 0], r1v = [rh, y1, 0];
+      tri(e0, e1, r1v, [0, 0], [Lw, 0], [a + rh, slope]);
+      tri(e0, r1v, r0, [0, 0], [a + rh, slope], [a - rh, slope]);
+    });
+    // yon uchburchaklar
+    [1, -1].forEach(function (sg) {
+      tri([sg * a, y0, -b], [sg * a, y0, b], [sg * rh, y1, 0], [0, 0], [Ld, 0], [b, slopeEnd]);
+    });
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.computeVertexNormals();
+    var mesh = new THREE.Mesh(geo, roofMat);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    g.add(mesh);
+    // konyok va qirralar
+    if (rh > 0.05) g.add(box(rh * 2 + 0.1, 0.1, 0.22, roofMat, 0, y1 + 0.04, 0));
+    // karniz taxtasi va ko'rinib turgan stropil uchlari (rasmdagidek)
+    g.add(box(Lw, 0.16, 0.05, M.woodDark, 0, y0 - 0.06, b - 0.02));
+    g.add(box(Lw, 0.16, 0.05, M.woodDark, 0, y0 - 0.06, -b + 0.02));
+    g.add(box(0.05, 0.16, Ld, M.woodDark, a - 0.02, y0 - 0.06, 0));
+    g.add(box(0.05, 0.16, Ld, M.woodDark, -a + 0.02, y0 - 0.06, 0));
+    for (var x = -a + 0.5; x < a - 0.3; x += 0.6) {
+      [1, -1].forEach(function (sg) { g.add(box(0.06, 0.1, ov, M.wood, x, y0 - 0.02, sg * (b - ov / 2))); });
+    }
+    if (!along) g.rotation.y = Math.PI / 2;
+    g.userData.rise = hgt;
+    return g;
+  }
+
   /* Bir nishabli tom: past tomoni -Z da (lowSide = -1) yoki +Z da (lowSide = 1) */
   function shedRoof(w, d, yHigh, slope, mat, ov, lowSide) {
     ov = ov === undefined ? 0.4 : ov;
@@ -1210,6 +1265,17 @@
 
     // Sokol (poydevor ustki qismi)
     root.add(box(w + 0.12, plinthH, d + 0.12, M.plinth, 0, plinthH / 2, 0));
+    // Old qanotlar (P / G shaklli milliy uy)
+    var A = h.rooms.wingA || 0;
+    var wingsO = (h.rooms.wings || []).map(function (wg) {
+      var ox0 = wg.side < 0 ? -w / 2 : wg.x0 - t / 2, ox1 = wg.side < 0 ? wg.x1 + t / 2 : w / 2;
+      return { side: wg.side, ox0: ox0, ox1: ox1, wallX: wg.side < 0 ? ox1 - t / 2 : ox0 + t / 2 };
+    });
+    var wL = wingsO.filter(function (q) { return q.side < 0; })[0], wR = wingsO.filter(function (q) { return q.side > 0; })[0];
+    var ayX0 = wL ? wL.ox1 : -w / 2, ayX1 = wR ? wR.ox0 : w / 2;
+    wingsO.forEach(function (q) {
+      root.add(box(q.ox1 - q.ox0 + 0.12, plinthH, A + 0.06, M.plinth, (q.ox0 + q.ox1) / 2, plinthH / 2, -d / 2 - A / 2 - 0.03));
+    });
 
     var floorsGroup = [];
     for (var fi = 0; fi < nF; fi++) {
@@ -1229,12 +1295,30 @@
       });
       // Tashqi devorlar
       wallSegments(shell, -w / 2, d / 2 - t / 2, w / 2, d / 2 - t / 2, H, t, 0, M.facade, []);
-      wallSegments(shell, -w / 2, -d / 2 + t / 2, w / 2, -d / 2 + t / 2, H, t, 0, M.facade, yardGaps);
-      wallSegments(shell, -w / 2 + t / 2, -d / 2 + t, -w / 2 + t / 2, d / 2 - t, H, t, 0, M.facade, []);
-      wallSegments(shell, w / 2 - t / 2, -d / 2 + t, w / 2 - t / 2, d / 2 - t, H, t, 0, M.facade, []);
+      wallSegments(shell, ayX0, -d / 2 + t / 2, ayX1, -d / 2 + t / 2, H, t, 0, M.facade, yardGaps);
+      wallSegments(shell, -w / 2 + t / 2, (wL ? -d / 2 - A : -d / 2) + t, -w / 2 + t / 2, d / 2 - t, H, t, 0, M.facade, []);
+      wallSegments(shell, w / 2 - t / 2, (wR ? -d / 2 - A : -d / 2) + t, w / 2 - t / 2, d / 2 - t, H, t, 0, M.facade, []);
+      if (fi === 0) wingsO.forEach(function (q) {
+        // qanotning old devori va ayvonga qaragan yon devori (eshigi bilan)
+        wallSegments(shell, q.ox0, -d / 2 - A + t / 2, q.ox1, -d / 2 - A + t / 2, H, t, 0, M.facade, []);
+        var dz = -d / 2 - A / 2 + t / 2;
+        wallSegments(shell, q.wallX, -d / 2 - A + t, q.wallX, -d / 2 + t, H, t, 0, M.facade, A > 1.6 ? [{ c: dz, w: 1.0 }] : []);
+        if (A > 1.6) {
+          var wd = doorMesh(M, 0.95, 2.1, t, 'z', M.wood);
+          wd.position.set(q.wallX, 1.05, dz);
+          shell.add(wd);
+        }
+        var ww = q.ox1 - q.ox0;
+        [0.28, 0.72].forEach(function (fx) {
+          var wv3 = windowMesh(M, Math.min(1.2, ww * 0.26), 1.5, t, 'x');
+          wv3.position.set(q.ox0 + ww * fx, 1.65, -d / 2 - A + t / 2);
+          shell.add(wv3);
+        });
+      });
 
       // Derazalar va eshiklar
       flData.rooms.forEach(function (r) {
+        if (r.wing) return;
         if (r.door) {
           // milliy uy: har bir xonaning ayvonga ochiladigan eshigi + ikki yonida deraza
           var dd = doorMesh(M, 1.0, 2.1, t, 'x', M.wood);
@@ -1326,18 +1410,31 @@
       var belt = box(w + 0.06, slabH, d + 0.06, M.concrete, 0, beltY + slabH / 2, 0);
       belt.name = 'slab' + (fi + 1);
       root.add(belt);
+      if (fi === 0) wingsO.forEach(function (q) {
+        fg.add(box(q.ox1 - q.ox0 + 0.06, slabH, A + 0.03, M.concrete, (q.ox0 + q.ox1) / 2, H + slabH / 2, -d / 2 - A / 2 - 0.015));
+      });
       fg.userData.slab = belt;
     }
 
     // Tom
     var topY = plinthH + nF * (H + slabH);
-    var roof = gableRoof(M, w, d, topY, 25, 0.6, M.roofHouse, M.fronton);
+    var hip = s.roofShape === 'hip';
+    var roof = new THREE.Group();
+    roof.add(hip ? hipRoof(M, w, d, topY, 25, 0.6, M.roofHouse) : gableRoof(M, w, d, topY, 25, 0.6, M.roofHouse, M.fronton));
+    wingsO.forEach(function (q) {
+      // qanot tomi: konyok ko'chaga perpendikulyar, old tomoni vaalma yoki fronton
+      var ww = q.ox1 - q.ox0, wd2 = A + d;
+      var wr = hip ? hipRoof(M, ww, wd2, topY, 25, 0.6, M.roofHouse) : gableRoof(M, wd2, ww, topY, 25, 0.6, M.roofHouse, M.fronton);
+      if (!hip) wr.rotation.y = Math.PI / 2;
+      wr.position.set((q.ox0 + q.ox1) / 2, 0.01, -A / 2);
+      roof.add(wr);
+    });
     roof.name = 'roof';
     root.add(roof);
 
-    // Milliy ayvon (terrasa) — hovli tomonda
-    var ay = buildAyvon(M, w, h.ayvon, H, plinthH, nF, slabH);
-    ay.position.z = -d / 2 - h.ayvon / 2;
+    // Milliy ayvon (terrasa) — hovli tomonda (qanotlar orasida)
+    var ay = buildAyvon(M, ayX1 - ayX0, h.ayvon, H, plinthH, nF, slabH);
+    ay.position.set((ayX0 + ayX1) / 2, 0, -d / 2 - h.ayvon / 2);
     root.add(ay);
 
     root.userData = { floors: floorsGroup, roof: roof, topY: topY, ayvon: ay };
@@ -1832,7 +1929,7 @@
     street.add(box(SW, 0.12, 1.6, M.sidewalk, 0, 0.06, z + 10.0, { cast: false }));
     // terak/tut daraxtlari ariq bo'yida
     for (var tx = -SW / 2 + 4; tx < SW / 2; tx += 7) {
-      if (Math.abs(tx - gate.x) < 2.5) continue;
+      if (Math.abs(tx - gate.x) < 2.5 || (gate.kalitkaX != null && Math.abs(tx - gate.kalitkaX) < 4)) continue;
       street.add(makeTree(M, tx, z + 2.5, 1.1, M.leafDark));
     }
     // KO'CHA yozuvi
@@ -1847,7 +1944,7 @@
   /* -------- 5.8 HOVLI YERI, YO'LAKLAR -------- */
   function buildGround(M, L) {
     var g = new THREE.Group();
-    var big = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), M.ground);
+    var big = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600), M.ground);
     big.rotation.x = -Math.PI / 2;
     big.position.y = -0.02;
     big.receiveShadow = true;

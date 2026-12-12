@@ -79,6 +79,15 @@
       </div>
     </div>
 
+    <div class="scene-side">
+      <button id="btnTime" class="tool-btn side-btn" type="button" title="Kun vaqti"><span id="timeIcon">☀️</span></button>
+      <button id="btnRotate" class="tool-btn side-btn" type="button" title="360° aylanish">360°</button>
+      <button id="btnTour" class="tool-btn side-btn" type="button" title="Hovli bo‘ylab sayr">🎬</button>
+      <button id="btnShot" class="tool-btn side-btn" type="button" title="Rasmga olish">📸</button>
+      <button id="btnFull" class="tool-btn side-btn" type="button" title="To‘liq ekran">⛶</button>
+    </div>
+    <div id="tourBadge" class="tour-badge hidden">🎬 Sayr… <b>to‘xtatish uchun bosing</b></div>
+
     <div id="floorSwitch" class="floor-switch hidden">
       <button type="button" data-floor="1" class="active">1-qavat</button>
       <button type="button" data-floor="2">2-qavat</button>
@@ -211,6 +220,12 @@
               <button type="button" data-house="2floor">2 qavatli (kotej)</button>
             </div>
             <div id="milliyOptions" class="hidden">
+              <span class="sub-label" style="display:block;margin-top:10px">Uy shakli:</span>
+              <div class="seg mt-1" id="mshapeSeg">
+                <button type="button" data-mshape="qator">▭ Bir qator</button>
+                <button type="button" data-mshape="P">П Ikki qanotli</button>
+                <button type="button" data-mshape="G">Г Bir qanotli</button>
+              </div>
               <p class="text-[12px] text-slate-600 mt-2">Xonalar yonma-yon, har biri ayvonga ochiladi. O‘lchamlar — sof (devorlarsiz), metrda: <b>eni × chuqurligi</b>. Kichikroq xonalar orqasida sanuzel va kladovka avtomatik chiqadi.</p>
               <div id="roomEditor" class="room-editor mt-2"></div>
               <button type="button" id="addRoom" class="btn-ghost text-xs mt-2">＋ Xona qo‘shish</button>
@@ -385,6 +400,10 @@
       </div>
       <div class="card">
         <h2 class="section-title">🏠 Tom: metallocherepitsa yoki shifer</h2>
+        <div class="seg mt-3" id="roofShapeSeg">
+          <button type="button" data-roofshape="gable">⌂ Ikki nishabli</button>
+          <button type="button" data-roofshape="hip">◇ To‘rt nishabli (vaalma)</button>
+        </div>
         <div class="grid grid-cols-2 gap-2 mt-3" id="roofSwatches">
           <button type="button" class="swatch" data-roof="bordo"><i class="sw" style="background:#7a1f22"></i>To‘q qizil (bordo)</button>
           <button type="button" class="swatch" data-roof="green"><i class="sw" style="background:#2f6b3a"></i>Yashil</button>
@@ -578,6 +597,19 @@
   </div>
 
   <!-- ============ XABAR (TOAST) ============ -->
+  <div id="shotModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-shotclose></div>
+    <div class="modal-sheet shot-sheet">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-base font-extrabold text-brand-900">📸 3D rasm</h3>
+        <button type="button" class="btn-ghost text-sm" data-shotclose>✕</button>
+      </div>
+      <img id="shotImg" alt="3D hovli rasmi" class="shot-img">
+      <p class="text-[12px] text-slate-500 mt-2">Telegram ichida: rasmni bosib turing va «Saqlash» ni tanlang. Mijozga yuborish uchun qulay.</p>
+      <a id="shotDl" class="btn-primary w-full mt-3 text-center" download="hovli-3d.png">⬇️ Yuklab olish</a>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
   <!-- ============ KUTUBXONALAR ============ -->
@@ -588,6 +620,7 @@
   <!-- ============ ILOVA SKRIPTLARI ============ -->
   <script src="models.js"></script>
   <script src="calculator.js"></script>
+  <script src="env.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -29,6 +29,9 @@
     categories: { korobka: true, finish: true, comm: true, yard: true },
     projectId: 'ommabop',
     milliyRooms: HovliLayout.defaultMilliyRooms(),
+    milliyShape: 'qator',
+    roofShape: 'gable',
+    timeIdx: 0,
     foundation: { h: 1.2, w: 0.5, mat: 'beton' },
     wallMat: 'pishgan',
     ceiling: 'stropil',
@@ -60,6 +63,21 @@
       milliyRooms: [{ name: 'Kichik xona 1', w: 4, d: 4 }, { name: 'Mehmonxona 1', w: 4, d: 6 }, { name: 'Mehmonxona 2', w: 4, d: 6 }, { name: 'Kichik xona 2', w: 4, d: 4 }],
       foundation: { h: 1.0, w: 0.8, mat: 'gisht' },
       buildings: bld({ kitchen: true, garage: true, garden: true }), facade: 'yellow', roof: 'shifer_kok', wallHeight: 3.0, wallMat: 'pishgan' },
+    { id: 'pshakl', name: 'П-shaklli uy (qanotli)', badge: 'Yangi', desc: 'Ikki chetida oldga chiqqan qanot xonalar, o‘rtada ustunli ayvon, to‘rt nishabli shifer tom — qishloqlarda eng ko‘p quriladigan uy', width: 24, depth: 35,
+      houseType: 'milliy', bedrooms: 3, sizeClass: 'standard', kabinet: false, garderob: false, milliyShape: 'P', roofShape: 'hip',
+      milliyRooms: [{ name: 'Yotoqxona 1', w: 4.5, d: 5 }, { name: 'Mehmonxona', w: 5, d: 6 }, { name: 'Dahliz', w: 2.5, d: 6 }, { name: 'Yotoqxona 2', w: 4, d: 6 }, { name: 'Yotoqxona 3', w: 4.5, d: 5 }],
+      foundation: { h: 0.8, w: 0.5, mat: 'beton' },
+      buildings: bld({ kitchen: true, garage: true, garden: true }), facade: 'loy', roof: 'shifer_kul', wallHeight: 3.0, wallMat: 'loy', interior: 'boyoq' },
+    { id: 'gshakl', name: 'Г-shaklli uy', badge: 'Yangi', desc: 'Bir chetida oldga chiqqan katta xona, uzun ayvon va darvozaxona; to‘rt nishabli tom', width: 22, depth: 32,
+      houseType: 'milliy', bedrooms: 3, sizeClass: 'standard', kabinet: false, garderob: false, milliyShape: 'G', roofShape: 'hip',
+      milliyRooms: [{ name: 'Mehmonxona', w: 5, d: 6 }, { name: 'Yotoqxona 1', w: 4, d: 5 }, { name: 'Oshxona-yashash', w: 4.5, d: 5 }, { name: 'Yotoqxona 2', w: 4, d: 5 }],
+      foundation: { h: 0.8, w: 0.5, mat: 'beton' },
+      buildings: bld({ kitchen: true, garage: true, garden: true }), facade: 'loy', roof: 'shifer_kok', wallHeight: 3.0, wallMat: 'loy', interior: 'boyoq' },
+    { id: 'kichikayvon', name: 'Kichik ayvonli uy', badge: 'Eng arzon', desc: '2 xona + uzun ustunli ayvon, sariq pishgan g‘isht, to‘rt nishabli shifer tom — boshlang‘ich uy', width: 15, depth: 25,
+      houseType: 'milliy', bedrooms: 1, sizeClass: 'compact', kabinet: false, garderob: false, milliyShape: 'qator', roofShape: 'hip',
+      milliyRooms: [{ name: 'Mehmonxona', w: 4.5, d: 5 }, { name: 'Yotoqxona', w: 4, d: 5 }],
+      foundation: { h: 0.6, w: 0.5, mat: 'beton' },
+      buildings: bld({ garden: true }), facade: 'yellow', roof: 'shifer_kul', wallHeight: 2.8, wallMat: 'pishgan', interior: 'boyoq' },
     { id: 'ommabop', name: 'Ommabop o‘zbek hovlisi', badge: 'Ommabop', desc: '3 yotoqxona, katta mehmonxona, ustunli ayvon, oshxona-tandirxona, naves', width: 22, depth: 30,
       houseType: '1floor', bedrooms: 3, sizeClass: 'standard', kabinet: false, garderob: false,
       buildings: bld({ kitchen: true, garage: true, garden: true }), facade: 'red', roof: 'bordo', wallHeight: 3.0 },
@@ -90,8 +108,8 @@
   ];
   var PRESET_BY_ID = {};
   PRESETS.forEach(function (pr) { PRESET_BY_ID[pr.id] = pr; });
-  var PRESET_FIELDS = ['width', 'depth', 'houseType', 'bedrooms', 'sizeClass', 'kabinet', 'garderob', 'facade', 'roof', 'wallHeight', 'wallMat', 'ceiling', 'interior', 'gateType', 'foundation', 'milliyRooms'];
-  var PRESET_DEFAULTS = { wallMat: 'pishgan', ceiling: 'stropil', interior: 'oboy', gateType: 'metall', foundation: { h: 1.2, w: 0.5, mat: 'beton' }, milliyRooms: null };
+  var PRESET_FIELDS = ['width', 'depth', 'houseType', 'bedrooms', 'sizeClass', 'kabinet', 'garderob', 'facade', 'roof', 'wallHeight', 'wallMat', 'ceiling', 'interior', 'gateType', 'foundation', 'milliyRooms', 'milliyShape', 'roofShape'];
+  var PRESET_DEFAULTS = { wallMat: 'pishgan', ceiling: 'stropil', interior: 'oboy', gateType: 'metall', foundation: { h: 1.2, w: 0.5, mat: 'beton' }, milliyRooms: null, milliyShape: 'qator', roofShape: 'gable' };
   function pv(pr, f) {
     var v = pr[f] !== undefined ? pr[f] : PRESET_DEFAULTS[f];
     if (f === 'milliyRooms' && !v) v = HovliLayout.defaultMilliyRooms();
@@ -102,7 +120,7 @@
     if (!pr) return false;
     for (var i = 0; i < PRESET_FIELDS.length; i++) {
       var f = PRESET_FIELDS[i];
-      if (f === 'milliyRooms' && pv(pr, 'houseType') !== 'milliy') continue;
+      if ((f === 'milliyRooms' || f === 'milliyShape') && pv(pr, 'houseType') !== 'milliy') continue;
       if (!same(pv(pr, f), state[f])) return true;
     }
     return Object.keys(pr.buildings).some(function (k) { return !!pr.buildings[k] !== !!state.buildings[k]; });
@@ -200,12 +218,15 @@
       s.percents[k] = isFinite(p) && p >= 0 ? p : HovliCalc.DEFAULT_PERCENTS[k];
     });
     s.planFloor = s.planFloor === 2 ? 2 : 1;
+    s.timeIdx = clamp(Math.round(Number(s.timeIdx) || 0), 0, 3);
     s.bedrooms = clamp(Math.round(Number(s.bedrooms) || 3), 1, 6);
     if (['compact', 'standard', 'spacious'].indexOf(s.sizeClass) < 0) s.sizeClass = 'standard';
     s.kabinet = !!s.kabinet; s.garderob = !!s.garderob;
     if (['pishgan', 'loy', 'blok'].indexOf(s.wallMat) < 0) s.wallMat = 'pishgan';
     if (['stropil', 'gips'].indexOf(s.ceiling) < 0) s.ceiling = 'stropil';
     if (['oboy', 'boyoq'].indexOf(s.interior) < 0) s.interior = 'oboy';
+    if (['qator', 'P', 'G'].indexOf(s.milliyShape) < 0) s.milliyShape = 'qator';
+    if (['gable', 'hip'].indexOf(s.roofShape) < 0) s.roofShape = 'gable';
     if (!HovliModels.GATES[s.gateType]) s.gateType = 'metall';
     ['house', 'kitchen', 'barn', 'garage', 'bath', 'garden', 'pool', 'besedka'].forEach(function (k) { s.buildings[k] = !!s.buildings[k]; });
     ['korobka', 'finish', 'comm', 'yard'].forEach(function (k) { s.categories[k] = s.categories[k] !== false; });
@@ -245,6 +266,7 @@
       width: state.width, depth: state.depth, buildings: state.buildings, houseType: state.houseType,
       bedrooms: state.bedrooms, sizeClass: state.sizeClass, kabinet: state.kabinet, garderob: state.garderob,
       milliyRooms: state.houseType === 'milliy' ? state.milliyRooms : undefined, foundation: state.foundation,
+      milliyShape: state.milliyShape, roofShape: state.roofShape,
       barnMaterial: state.barnMaterial, fenceMaterial: state.fenceMaterial, facade: state.facade, roof: state.roof,
       wallHeight: state.wallHeight, wallMat: state.wallMat, ceiling: state.ceiling, interior: state.interior,
       gateType: state.gateType, categories: state.categories, projectId: state.projectId
@@ -259,7 +281,7 @@
       bedrooms: state.bedrooms, sizeClass: state.sizeClass, kabinet: state.kabinet, garderob: state.garderob,
       categories: state.categories, projectId: state.projectId,
       wallMat: state.wallMat, ceiling: state.ceiling, interior: state.interior, gateType: state.gateType,
-      milliyRooms: state.milliyRooms, foundation: state.foundation
+      milliyRooms: state.milliyRooms, foundation: state.foundation, milliyShape: state.milliyShape, roofShape: state.roofShape
     };
     return btoa(unescape(encodeURIComponent(JSON.stringify(sub)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
@@ -300,7 +322,8 @@
   /* ------------------------------------------------------------------
      4. 3D SAHNA (Three.js)
   ------------------------------------------------------------------ */
-  var renderer, scene, camera, controls, sun, hemi, M, hovliGroup;
+  var renderer, scene, camera, controls, sun, hemi, amb, M, hovliGroup, envGroup;
+  var autoRot = false, tour = null, lastEnvFrame = 0, envClock = 0;
   var needsRender = true;
   var planT = 0, planTarget = 0;
   var camAnim = null;
@@ -323,14 +346,14 @@
     renderer.setPixelRatio(dpr);
     renderer.setSize(el.clientWidth, el.clientHeight);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     el.appendChild(renderer.domElement);
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0xcfe6f2);
-    scene.fog = new THREE.Fog(0xcfe6f2, 160, 520);
+    scene.fog = new THREE.Fog(0xcfe6f2, 260, 1300);
 
-    camera = new THREE.PerspectiveCamera(45, el.clientWidth / Math.max(el.clientHeight, 1), 0.3, 1500);
+    camera = new THREE.PerspectiveCamera(45, el.clientWidth / Math.max(el.clientHeight, 1), 0.3, 2200);
 
     controls = new THREE.OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -345,12 +368,13 @@
     controls.addEventListener('change', function () { needsRender = true; });
     controls.addEventListener('start', function () {
       camAnim = null;
+      if (tour) stopTour(false);
       $('sceneHint').classList.add('hide');
     });
 
     hemi = new THREE.HemisphereLight(0xeaf4ff, 0x8d7a5a, 0.62);
     scene.add(hemi);
-    var amb = new THREE.AmbientLight(0xffffff, 0.12);
+    amb = new THREE.AmbientLight(0xffffff, 0.12);
     scene.add(amb);
     sun = new THREE.DirectionalLight(0xfff1d6, 0.95);
     sun.castShadow = true;
@@ -408,7 +432,16 @@
       updateLabelVisibility();
       needsRender = true;
     }
-    var changed = controls.update();
+    if (tour) stepTour(now);
+    // jonli atrof (bulut, qushlar, mashina): harakatda to'liq tezlikda, tinch holatda ~20 kadr/s
+    var live = autoRot || !!tour || !!camAnim;
+    if (envGroup && (live || now - lastEnvFrame > 50)) {
+      var edt = Math.min(0.1, (now - (lastEnvFrame || now)) / 1000);
+      lastEnvFrame = now; envClock += edt;
+      HovliEnv.animate(envGroup, edt, envClock);
+      needsRender = true;
+    }
+    var changed = tour ? false : controls.update();
     if (changed || needsRender) {
       renderer.render(scene, camera);
       needsRender = false;
@@ -433,6 +466,10 @@
     }
     hovliGroup = HovliModels.buildAll(M, layout, state);
     scene.add(hovliGroup);
+    if (window.HovliEnv) {
+      if (envGroup) { scene.remove(envGroup); disposeGroup(envGroup); }
+      try { envGroup = HovliEnv.build(layout); scene.add(envGroup); } catch (e) { console.warn('env', e); envGroup = null; }
+    }
     HovliModels.applyPlanMode(hovliGroup, easeInOut(planT), state.planFloor);
     updateLabelVisibility();
     updateSun();
@@ -441,7 +478,7 @@
 
   function updateLabelVisibility() {
     if (!hovliGroup) return;
-    hovliGroup.userData.labels.visible = state.showLabels && planT < 0.3;
+    hovliGroup.userData.labels.visible = state.showLabels && planT < 0.3 && !tour;
   }
 
   function updateSun() {
@@ -454,6 +491,99 @@
     cam.near = 1; cam.far = S * 4 + 120;
     cam.updateProjectionMatrix();
     controls.maxDistance = S * 3.2 + 50;
+    applyTimeOfDay();
+  }
+  function applyTimeOfDay() {
+    if (!sceneReady || !window.HovliEnv) return;
+    var t = HovliEnv.applyTime({ scene: scene, sun: sun, hemi: hemi, amb: amb, M: M, env: envGroup, S: Math.max(layout.W, layout.D) }, state.timeIdx || 0);
+    sun.target.position.set(0, 0, 0);
+    $('timeIcon').textContent = t.icon;
+    needsRender = true;
+    return t;
+  }
+
+  /* ---------------- Sayr (avtomatik kamera yo'li) ---------------- */
+  function tourKeyframes() {
+    var L = layout, g = L.gate, h = L.items.house, W = L.W, D = L.D, S = Math.max(W, D);
+    var V = function (x, y, z) { return new THREE.Vector3(x, y, z); };
+    var pos = [], tgt = [];
+    var kx = g.kalitkaX;
+    pos.push(V(kx - 16, 4.5, D / 2 + 17)); tgt.push(V(kx, 2.0, D / 2));
+    pos.push(V(kx - 0.6, 2.1, D / 2 + 5)); tgt.push(V(kx, 1.8, D / 2));
+    // devor ustidan "dron" bo'lib hovliga o'tadi (devor/uyga kirib ketmaydi)
+    var top = h ? 3.3 * (h.floorsCount || 1) + 4.5 : 6.5;
+    var yard = h ? (h.rot ? V(h.ax1 + 7, 0.5, h.z) : V(h.x, 0.5, h.ayvonZ0 - 7)) : V(0, 0, 0);
+    pos.push(V(kx, top + 7, D / 2 + 8)); tgt.push(h ? V(h.x, 2, h.z) : V(0, 0, 0));
+    if (h) {
+      pos.push(V(h.x, top + 9, h.z + 2)); tgt.push(yard.clone());
+      var cx = function (x) { return clamp(x, -W / 2 + 1.5, W / 2 - 1.5); };
+      var cz = function (z) { return clamp(z, -D / 2 + 1.5, D / 2 - 1.5); };
+      var ac = h.rot ? V(h.ax1 - 0.5, 1.9, h.z) : V(h.x, 1.9, h.ayvonZ0 + 0.5);
+      var front = h.rot ? V(cx(h.ax1 + 10), 4.6, cz(h.z + 2)) : V(cx(h.x + 2), 4.6, cz(h.ayvonZ0 - 10));
+      pos.push(front); tgt.push(ac.clone());
+      var side = h.rot ? V(cx(h.ax1 + 6), 4.2, cz(h.fz0 - 4)) : V(cx(h.fx0 - 3), 4.2, cz(h.ayvonZ0 - 6));
+      pos.push(side); tgt.push(V(h.x, 2.2, h.z));
+    }
+    pos.push(V(-W * 0.7, S * 0.55 + 8, -D * 0.75)); tgt.push(V(0, 0, 0));
+    pos.push(V(W * 0.55 + 4, S * 0.72 + 7, D * 0.5 + S * 0.62 + 8)); tgt.push(V(0, 0, 0));
+    return { pos: new THREE.CatmullRomCurve3(pos), tgt: new THREE.CatmullRomCurve3(tgt), dur: 4200 * (pos.length - 1) };
+  }
+  function startTour() {
+    if (!sceneReady) return;
+    if (planMode) setPlanMode(false);
+    var k = tourKeyframes();
+    tour = { pos: k.pos, tgt: k.tgt, dur: k.dur, t0: performance.now() };
+    controls.enabled = false;
+    camAnim = null;
+    $('btnTour').classList.add('active');
+    updateLabelVisibility(); needsRender = true;
+    $('tourBadge').classList.remove('hidden');
+    $('sceneHint').classList.add('hide');
+    haptic('impact');
+  }
+  function stopTour(goHome) {
+    if (!tour) return;
+    tour = null;
+    controls.enabled = true;
+    $('btnTour').classList.remove('active');
+    updateLabelVisibility(); needsRender = true;
+    $('tourBadge').classList.add('hidden');
+    if (goHome) homeView(true);
+  }
+  function stepTour(now) {
+    var p = clamp((now - tour.t0) / tour.dur, 0, 1);
+    var e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    e = 0.15 * e + 0.85 * p;                  // deyarli bir tekis, uchlarida yumshoq
+    camera.position.copy(tour.pos.getPointAt(e));
+    controls.target.copy(tour.tgt.getPointAt(e));
+    camera.lookAt(controls.target);
+    needsRender = true;
+    if (p >= 1) { stopTour(false); controls.update(); }
+  }
+
+  /* ---------------- Rasm va to'liq ekran ---------------- */
+  function takeShot() {
+    if (!sceneReady) return;
+    try {
+      renderer.render(scene, camera);
+      var url = renderer.domElement.toDataURL('image/png');
+      $('shotImg').src = url;
+      $('shotDl').href = url;
+      $('shotDl').setAttribute('download', 'hovli-3d-' + String(layout.sotix).replace('.', '_') + '-sotix.png');
+      $('shotModal').classList.remove('hidden');
+      haptic('success');
+    } catch (e) { toast('Rasm olishda xatolik'); }
+  }
+  function toggleFull() {
+    var v = $('viewer');
+    var on = !v.classList.contains('viewer-full');
+    v.classList.toggle('viewer-full', on);
+    $('btnFull').classList.toggle('active', on);
+    $('btnFull').textContent = on ? '✕' : '⛶';
+    document.body.style.overflow = on ? 'hidden' : '';
+    if (on && tg && tg.expand) { try { tg.expand(); } catch (e) { /* */ } }
+    setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 60);
+    haptic();
   }
 
   function animateCamera(pos, tgt, dur) {
@@ -764,13 +894,24 @@
     o.push('<rect x="0" y="0" width="' + vbW + '" height="' + vbH + '" fill="#fffdf8"/>');
     // sarlavha
     o.push('<text x="' + (vbW / 2) + '" y="0.75" font-size="0.48" font-weight="800" text-anchor="middle" fill="#0e3e34">' + (h.floorsCount === 2 ? (floorIndex + 1) + '-qavat rejasi' : 'Uy rejasi (1 qavat)') + '</text>');
+    // P/G shakl: old qanotlar
+    var WA = h.rooms.wingA || 0;
+    var wingsO = (h.rooms.wings || []).map(function (wg) {
+      return wg.side < 0 ? { side: -1, ox0: -w / 2, ox1: wg.x1 + OT / 2 } : { side: 1, ox0: wg.x0 - OT / 2, ox1: w / 2 };
+    });
+    var ayX0 = -w / 2, ayX1 = w / 2;
+    wingsO.forEach(function (q) { if (q.side < 0) ayX0 = q.ox1; else ayX1 = q.ox0; });
+    var ayW = ayX1 - ayX0, ayC = (ayX0 + ayX1) / 2;
     // ayvon / terrasa
-    o.push('<rect x="' + X(-w / 2) + '" y="' + Y(-d / 2 - ay) + '" width="' + w + '" height="' + ay + '" fill="#f8eadb" stroke="#b98d5e" stroke-width="0.05" stroke-dasharray="0.25 0.15"/>');
-    o.push('<text x="' + X(0) + '" y="' + (Y(-d / 2 - ay / 2) + 0.15) + '" font-size="0.4" font-weight="700" text-anchor="middle" fill="#8a5a2b">' + (floorIndex === 0 ? 'AYVON (milliy ustunli terrasa)' : 'TERRASA (balkon)') + '</text>');
+    o.push('<rect x="' + X(ayX0) + '" y="' + Y(-d / 2 - ay) + '" width="' + ayW + '" height="' + ay + '" fill="#f8eadb" stroke="#b98d5e" stroke-width="0.05" stroke-dasharray="0.25 0.15"/>');
+    o.push('<text x="' + X(ayC) + '" y="' + (Y(-d / 2 - ay / 2) + 0.15) + '" font-size="' + (ayW < 8 ? 0.3 : 0.4) + '" font-weight="700" text-anchor="middle" fill="#8a5a2b">' + (floorIndex === 0 ? (ayW < 8 ? 'AYVON' : 'AYVON (milliy ustunli terrasa)') : 'TERRASA (balkon)') + '</text>');
+    wingsO.forEach(function (q) {
+      o.push('<rect x="' + X(q.ox0) + '" y="' + Y(-d / 2 - WA) + '" width="' + Math.round((q.ox1 - q.ox0) * 1000) / 1000 + '" height="' + (WA + OT) + '" fill="#3d3a36"/>');
+    });
     if (floorIndex === 0) {
-      var n = Math.max(3, Math.round(w / 2.6) + 1);
+      var n = Math.max(3, Math.round(ayW / 2.6) + 1);
       for (var i = 0; i < n; i++) {
-        var cx = -w / 2 + 0.25 + (w - 0.5) * i / (n - 1);
+        var cx = ayX0 + 0.25 + (ayW - 0.5) * i / (n - 1);
         o.push('<circle cx="' + X(cx) + '" cy="' + Y(-d / 2 - ay + 0.2) + '" r="0.14" fill="#8a5a2b"/>');
       }
     }
@@ -833,9 +974,14 @@
     fl.rooms.forEach(function (r) {
       if (!r.win || r.entry || r.door || (floorIndex === 1 && r.terrace)) return;
       var wW = r.small ? 0.7 : (r.stairs ? 0.8 : 1.3);
+      if (r.wing) {
+        // qanot xonasi: eshik ayvon tomondagi yon devorda
+        var dxw = r.wingSide < 0 ? r.x1 - OT / 2 : r.x0 - OT / 2;
+        if (WA > 1.6) o.push('<rect x="' + X(dxw) + '" y="' + Y(-d / 2 - WA / 2 - 0.5 + OT / 2) + '" width="' + OT + '" height="1" fill="#fdf3e4" stroke="#a8471f" stroke-width="0.03"/>');
+      }
       for (var k = 0; k < r.win; k++) {
         var cx = r.x0 + (r.x1 - r.x0) * (k + 1) / (r.win + 1);
-        var zw = r.side === 'street' ? d / 2 - OT : -d / 2;
+        var zw = r.side === 'street' ? d / 2 - OT : (r.wing ? -d / 2 - WA : -d / 2);
         o.push('<rect x="' + X(cx - wW / 2) + '" y="' + Y(zw) + '" width="' + wW + '" height="' + OT + '" fill="#bfe1f3" stroke="#4f8fb3" stroke-width="0.03"/>');
         o.push('<line x1="' + X(cx - wW / 2) + '" y1="' + (Y(zw) + OT / 2) + '" x2="' + X(cx + wW / 2) + '" y2="' + (Y(zw) + OT / 2) + '" stroke="#4f8fb3" stroke-width="0.03"/>');
       }
@@ -983,6 +1129,8 @@
     setActive('[data-ceil]', 'data-ceil', state.ceiling);
     setActive('[data-interior]', 'data-interior', state.interior);
     setActive('[data-gatetype]', 'data-gatetype', state.gateType);
+    setActive('[data-mshape]', 'data-mshape', state.milliyShape);
+    setActive('[data-roofshape]', 'data-roofshape', state.roofShape);
     qsa('[data-h]').forEach(function (b) {
       b.classList.toggle('active', Number(b.getAttribute('data-h')) === state.wallHeight);
     });
@@ -1279,6 +1427,12 @@
     qsa('[data-interior]').forEach(function (b) {
       b.addEventListener('click', function () { state.interior = b.getAttribute('data-interior'); haptic(); update('prices'); });
     });
+    qsa('[data-mshape]').forEach(function (b) {
+      b.addEventListener('click', function () { state.milliyShape = b.getAttribute('data-mshape'); haptic(); update('structure'); });
+    });
+    qsa('[data-roofshape]').forEach(function (b) {
+      b.addEventListener('click', function () { state.roofShape = b.getAttribute('data-roofshape'); haptic(); update('structure'); });
+    });
     qsa('[data-gatetype]').forEach(function (b) {
       b.addEventListener('click', function () { state.gateType = b.getAttribute('data-gatetype'); haptic(); update('structure'); });
     });
@@ -1313,6 +1467,26 @@
       syncUI(); saveState(); haptic();
     });
     $('btnTop').addEventListener('click', function () { topView(); haptic(); });
+    $('btnTime').addEventListener('click', function () {
+      state.timeIdx = ((state.timeIdx || 0) + 1) % HovliEnv.TIMES.length;
+      var t = applyTimeOfDay();
+      if (t) toast(t.icon + ' ' + t.name, 1200);
+      saveState(); haptic();
+    });
+    $('btnRotate').addEventListener('click', function () {
+      autoRot = !autoRot;
+      if (autoRot && tour) stopTour(false);
+      controls.autoRotate = autoRot;
+      controls.autoRotateSpeed = 1.4;
+      $('btnRotate').classList.toggle('active', autoRot);
+      needsRender = true; haptic();
+    });
+    $('btnTour').addEventListener('click', function () { if (tour) stopTour(true); else startTour(); });
+    $('tourBadge').addEventListener('click', function () { stopTour(true); });
+    $('scene').addEventListener('pointerdown', function () { if (tour) stopTour(false); });
+    $('btnShot').addEventListener('click', takeShot);
+    $('btnFull').addEventListener('click', toggleFull);
+    qsa('[data-shotclose]').forEach(function (el) { el.addEventListener('click', function () { $('shotModal').classList.add('hidden'); }); });
     $('btnReset').addEventListener('click', function () { if (planMode) planView(); else homeView(true); haptic(); });
     qsa('#floorSwitch button').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -1361,13 +1535,14 @@
     return 'Devor: ' + { pishgan: 'pishgan g‘isht', loy: 'loy (xom) g‘isht', blok: 'shlakoblok' }[state.wallMat] +
       '; shift: ' + (state.ceiling === 'gips' ? 'natyajnoy/gipsokarton' : 'o‘zbekcha stropil + vasa') +
       '; ichki: ' + (state.interior === 'oboy' ? 'oboy' : 'bo‘yoq') +
+      '; tom: ' + (state.roofShape === 'hip' ? 'to‘rt nishabli (vaalma)' : 'ikki nishabli') +
       '; darvoza: ' + HovliModels.GATES[state.gateType].name.toLowerCase() +
       '; poydevor: ' + fmtM(state.foundation.h) + ' m × ' + fmtM(state.foundation.w) + ' m (' + (state.foundation.mat === 'gisht' ? 'pishgan g‘isht' : 'beton') + ')';
   }
 
   function buildingNames() {
     var b = state.buildings, out = [];
-    if (b.house && state.houseType === 'milliy') out.push('Milliy uy (bir qator + ayvon): ' + state.milliyRooms.map(function (r) { return r.name + ' ' + fmtM(r.w) + '×' + fmtM(r.d); }).join(', ') + (layout && layout.items.house ? ', jami ' + fmtM(layout.items.house.area) + ' m²' : ''));
+    if (b.house && state.houseType === 'milliy') out.push('Milliy uy (' + ({ qator: 'bir qator', P: 'П-shakl, 2 qanot', G: 'Г-shakl, 1 qanot' }[state.milliyShape]) + ' + ayvon): ' + state.milliyRooms.map(function (r) { return r.name + ' ' + fmtM(r.w) + '×' + fmtM(r.d); }).join(', ') + (layout && layout.items.house ? ', jami ' + fmtM(layout.items.house.area) + ' m²' : ''));
     else if (b.house) out.push('Asosiy uy (' + (state.houseType === '2floor' ? '2 qavatli' : '1 qavatli') + ', ' + state.bedrooms + ' yotoqxona' + (state.kabinet ? ', kabinet' : '') + (state.garderob ? ', garderob' : '') + (layout && layout.items.house ? ', ' + fmtM(layout.items.house.area) + ' m²' : '') + ')');
     if (b.kitchen) out.push('Yozgi/qishki oshxona + Tandirxona');
     if (b.barn) out.push('Molxona/Qo‘yxona + Omborxona (' + (state.barnMaterial === 'gisht' ? 'g‘isht' : 'shlakoblok') + ')');
@@ -1760,6 +1935,8 @@
     getLayout: function () { return layout; },
     getCalc: function () { return calc; },
     setPlanMode: function (on) { setPlanMode(on); },
-    payload: function () { return buildPayload('Test', '+998900000000', ''); }
+    payload: function () { return buildPayload('Test', '+998900000000', ''); },
+    camPos: function () { return camera.position.toArray().map(function (v) { return Math.round(v * 10) / 10; }); },
+    tourAt: function (p) { if (!tour) startTour(); if (tour) tour.t0 = performance.now() - p * tour.dur; }
   };
 })();
