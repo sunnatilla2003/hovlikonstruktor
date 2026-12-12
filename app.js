@@ -37,6 +37,7 @@
     wallMat: 'pishgan',
     ceiling: 'stropil',
     interior: 'oboy',
+    oboyTheme: 'krem',
     gateType: 'metall',
     barnMaterial: 'blok',
     fenceMaterial: 'blok',
@@ -229,6 +230,7 @@
     if (['pishgan', 'loy', 'blok'].indexOf(s.wallMat) < 0) s.wallMat = 'pishgan';
     if (['stropil', 'gips'].indexOf(s.ceiling) < 0) s.ceiling = 'stropil';
     if (['oboy', 'boyoq'].indexOf(s.interior) < 0) s.interior = 'oboy';
+    if (['krem', 'havorang', 'yashil', 'pushti'].indexOf(s.oboyTheme) < 0) s.oboyTheme = 'krem';
     if (['qator', 'P', 'G'].indexOf(s.milliyShape) < 0) s.milliyShape = 'qator';
     if (['gable', 'hip'].indexOf(s.roofShape) < 0) s.roofShape = 'gable';
     if (!HovliModels.GATES[s.gateType]) s.gateType = 'metall';
@@ -312,6 +314,7 @@
       if (tg.BackButton) {
         tg.BackButton.onClick(function () {
           if (!$('orderModal').classList.contains('hidden')) closeOrder();
+          else if (walk) exitWalk();
           else if (planMode) setPlanMode(false);
         });
       }
@@ -319,7 +322,7 @@
   }
   function updateBackButton() {
     if (!tg || !tg.BackButton || !(tg.isVersionAtLeast && tg.isVersionAtLeast('6.1'))) return;
-    var need = !$('orderModal').classList.contains('hidden') || planMode;
+    var need = !$('orderModal').classList.contains('hidden') || planMode || !!walk;
     try { if (need) tg.BackButton.show(); else tg.BackButton.hide(); } catch (e) { /* e'tiborsiz */ }
   }
 
@@ -480,12 +483,13 @@
     HovliModels.applyPlanMode(hovliGroup, easeInOut(planT), state.planFloor);
     updateLabelVisibility();
     updateSun();
+    if (walk) { if (layout.items.house) enterWalk(walk.fi, walk.ri, true); else exitWalk(); }
     needsRender = true;
   }
 
   function updateLabelVisibility() {
     if (!hovliGroup) return;
-    hovliGroup.userData.labels.visible = state.showLabels && planT < 0.3 && !tour;
+    hovliGroup.userData.labels.visible = state.showLabels && planT < 0.3 && !tour && !walk;
   }
 
   function updateSun() {
@@ -537,6 +541,7 @@
   }
   function startTour() {
     if (!sceneReady) return;
+    if (walk) exitWalk(true);
     if (planMode) setPlanMode(false);
     var k = tourKeyframes();
     tour = { pos: k.pos, tgt: k.tgt, dur: k.dur, t0: performance.now() };
@@ -1055,6 +1060,7 @@
      7. Planirovka rejimi
   ------------------------------------------------------------------ */
   function setPlanMode(on) {
+    if (on && walk) exitWalk(true);
     if (on && !layout.items.house) {
       toast('Avval “Asosiy yashash uyi”ni yoqing');
       haptic('warning');
@@ -1083,6 +1089,125 @@
     qsa('#floorSwitch button').forEach(function (b) {
       b.classList.toggle('active', Number(b.getAttribute('data-floor')) === state.planFloor);
     });
+  }
+
+  /* ------------------------------------------------------------------
+     7b. Ichki 360° rejimi — xonalar ichida turib atrofga qarash
+  ------------------------------------------------------------------ */
+  var walk = null, walkLight = null;
+  function walkRoomList() {
+    var h = layout.items.house, out = [];
+    if (!h) return out;
+    h.rooms.floors.forEach(function (fl, fi) {
+      fl.rooms.forEach(function (r, ri) {
+        if (r.stairs || /Qozonxona/.test(r.name) || (r.corridor && (r.x1 - r.x0) * (r.z1 - r.z0) < 4)) return;
+        out.push({ fi: fi, ri: ri, r: r, name: (h.floorsCount === 2 ? (fi + 1) + '-q · ' : '') + r.name });
+      });
+    });
+    return out;
+  }
+  function walkIcon(n) {
+    if (/Mehmon|Zal/.test(n)) return '🛋';
+    if (/Oshxona/.test(n)) return '🍳';
+    if (/Sanuzel|Hammom/.test(n)) return '🛁';
+    if (/Dahliz|Koridor/.test(n)) return '🚪';
+    if (/Kladovka|Garderob|Ombor/.test(n)) return '📦';
+    if (/Kabinet/.test(n)) return '💻';
+    if (/Qozonxona/.test(n)) return '🔥';
+    return '🛏';
+  }
+  function enterWalk(fi, ri, silent) {
+    if (!sceneReady) return;
+    var h = layout.items.house;
+    if (!h) { toast('Avval “Asosiy yashash uyi”ni yoqing'); haptic('warning'); return; }
+    var list = walkRoomList();
+    if (!list.length) return;
+    var pick = null;
+    list.forEach(function (e) { if (e.fi === fi && e.ri === ri) pick = e; });
+    if (!pick) {
+      // birinchi marta: mehmonxonadan boshlaymiz
+      list.forEach(function (e) { if (!pick && e.fi === (fi || 0) && /Mehmon|Zal/.test(e.r.name)) pick = e; });
+      pick = pick || list[0];
+    }
+    if (tour) stopTour(false);
+    if (planMode) {
+      planMode = false; $('btnPlan').classList.remove('active');
+      $('btnPlan').querySelector('span:last-child').textContent = 'Ichki xonalar (Planirovka)';
+      $('planPanel').classList.add('hidden'); $('floorSwitch').classList.add('hidden');
+    }
+    planT = planTarget = 0;
+    HovliModels.applyPlanMode(hovliGroup, 0, state.planFloor);
+    walk = { fi: pick.fi, ri: pick.ri };
+    HovliModels.applyWalkMode(hovliGroup, pick.fi + 1);
+    var house = hovliGroup.userData.refs.house, fg = house.userData.floors[pick.fi];
+    house.updateMatrixWorld(true);
+    var r = pick.r, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+    var dir = (fg.userData.views && fg.userData.views[pick.ri]) || [-1, 0];
+    // asosiy devorga qarab, xonaning qarama-qarshi tomonida turamiz
+    var ext = dir[0] ? (r.x1 - r.x0) / 2 : (r.z1 - r.z0) / 2;
+    var back = ext > 1.3 ? ext * 0.45 : 0;
+    var ex = cx - dir[0] * back, ez = cz - dir[1] * back;
+    var eye = fg.localToWorld(new THREE.Vector3(ex, 1.55, ez));
+    var look = fg.localToWorld(new THREE.Vector3(ex + dir[0] * 0.08, 1.535, ez + dir[1] * 0.08));
+    camAnim = null;
+    controls.enablePan = false; controls.enableZoom = false;
+    controls.minDistance = 0.01; controls.maxDistance = 0.3;
+    controls.minPolarAngle = Math.PI * 0.12; controls.maxPolarAngle = Math.PI * 0.88;
+    controls.rotateSpeed = -0.45;
+    camera.fov = 72; camera.near = 0.05; camera.updateProjectionMatrix();
+    camera.position.copy(eye); controls.target.copy(look); controls.update();
+    if (!walkLight) { walkLight = new THREE.PointLight(0xfff0d8, 1.0, 11, 1.2); scene.add(walkLight); }
+    walkLight.visible = true;
+    walkLight.position.copy(fg.localToWorld(new THREE.Vector3(cx, state.wallHeight - 0.5, cz)));
+    $('viewer').classList.add('walking');
+    $('btnWalk').classList.add('active');
+    $('walkBar').classList.remove('hidden');
+    renderWalkBar(list);
+    updateLabelVisibility();
+    updateBackButton();
+    $('sceneHint').classList.add('hide');
+    needsRender = true;
+    if (!silent) { haptic('impact'); toast(walkIcon(r.name) + ' ' + pick.name + ' — barmoq bilan suring', 1500); }
+  }
+  function exitWalk(noHome) {
+    if (!walk) return;
+    walk = null;
+    if (walkLight) walkLight.visible = false;
+    if (hovliGroup) { HovliModels.applyWalkMode(hovliGroup, 0); HovliModels.applyPlanMode(hovliGroup, 0, state.planFloor); }
+    controls.enablePan = true; controls.enableZoom = true;
+    controls.minDistance = 5; controls.minPolarAngle = 0; controls.maxPolarAngle = Math.PI * 0.485;
+    controls.rotateSpeed = 0.8;
+    camera.fov = 45; camera.near = 0.3; camera.updateProjectionMatrix();
+    updateSun();
+    $('viewer').classList.remove('walking');
+    $('btnWalk').classList.remove('active');
+    $('walkBar').classList.add('hidden');
+    updateLabelVisibility();
+    updateBackButton();
+    if (!noHome) {
+      var h = layout.items.house;
+      if (h) {
+        // uydan chiqib, hovli tomondan qaraymiz
+        var hp = new THREE.Vector3(h.x, 0, h.z);
+        camera.position.set(h.x + 9, 7, h.z + 14);
+        controls.target.copy(hp); controls.update();
+      }
+      homeView(true);
+    }
+    needsRender = true;
+  }
+  function renderWalkBar(list) {
+    var box = $('walkRooms');
+    box.innerHTML = list.map(function (e) {
+      var on = walk && e.fi === walk.fi && e.ri === walk.ri;
+      return '<button type="button" class="walk-chip' + (on ? ' active' : '') + '" data-wf="' + e.fi + '" data-wr="' + e.ri + '">' + walkIcon(e.r.name) + ' ' + esc(e.name) + '</button>';
+    }).join('');
+    qsa('#walkRooms .walk-chip').forEach(function (b) {
+      b.addEventListener('click', function () { enterWalk(Number(b.getAttribute('data-wf')), Number(b.getAttribute('data-wr'))); });
+    });
+    var act = box.querySelector('.active');
+    if (act && act.scrollIntoView) try { act.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* */ }
+    setActive('[data-oboy]', 'data-oboy', state.oboyTheme);
   }
 
   /* ------------------------------------------------------------------
@@ -1137,6 +1262,7 @@
     setActive('[data-wallmat]', 'data-wallmat', state.wallMat);
     setActive('[data-ceil]', 'data-ceil', state.ceiling);
     setActive('[data-interior]', 'data-interior', state.interior);
+    setActive('[data-oboy]', 'data-oboy', state.oboyTheme);
     setActive('[data-gatetype]', 'data-gatetype', state.gateType);
     setActive('[data-mshape]', 'data-mshape', state.milliyShape);
     setActive('[data-roofshape]', 'data-roofshape', state.roofShape);
@@ -1431,11 +1557,16 @@
       b.addEventListener('click', function () { state.wallMat = b.getAttribute('data-wallmat'); haptic(); update('prices'); });
     });
     qsa('[data-ceil]').forEach(function (b) {
-      b.addEventListener('click', function () { state.ceiling = b.getAttribute('data-ceil'); haptic(); update('prices'); });
+      b.addEventListener('click', function () { state.ceiling = b.getAttribute('data-ceil'); haptic(); update('structure'); });
     });
     qsa('[data-interior]').forEach(function (b) {
-      b.addEventListener('click', function () { state.interior = b.getAttribute('data-interior'); haptic(); update('prices'); });
+      b.addEventListener('click', function () { state.interior = b.getAttribute('data-interior'); haptic(); update('structure'); });
     });
+    qsa('[data-oboy]').forEach(function (b) {
+      b.addEventListener('click', function () { state.oboyTheme = b.getAttribute('data-oboy'); haptic(); update('structure'); });
+    });
+    $('btnWalk').addEventListener('click', function () { if (walk) exitWalk(); else enterWalk(state.planFloor === 2 ? 1 : 0, -1); });
+    $('walkExit').addEventListener('click', function () { exitWalk(); });
     qsa('[data-mshape]').forEach(function (b) {
       b.addEventListener('click', function () { state.milliyShape = b.getAttribute('data-mshape'); haptic(); update('structure'); });
     });
@@ -1496,7 +1627,7 @@
     $('btnShot').addEventListener('click', takeShot);
     $('btnFull').addEventListener('click', toggleFull);
     qsa('[data-shotclose]').forEach(function (el) { el.addEventListener('click', function () { $('shotModal').classList.add('hidden'); }); });
-    $('btnReset').addEventListener('click', function () { if (planMode) planView(); else homeView(true); haptic(); });
+    $('btnReset').addEventListener('click', function () { if (walk) enterWalk(walk.fi, walk.ri, true); else if (planMode) planView(); else homeView(true); haptic(); });
     qsa('#floorSwitch button').forEach(function (b) {
       b.addEventListener('click', function () {
         state.planFloor = Number(b.getAttribute('data-floor'));
@@ -2087,6 +2218,8 @@
     setPlanMode: function (on) { setPlanMode(on); },
     payload: function () { return buildPayload('Test', '+998900000000', ''); },
     rinfo: function () { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries }; },
+    walk: function (fi, ri) { enterWalk(fi, ri); },
+    unwalk: function () { exitWalk(); },
     setCam: function (p, t) { camera.position.set(p[0], p[1], p[2]); controls.target.set(t[0], t[1], t[2]); controls.update(); needsRender = true; },
     camPos: function () { return camera.position.toArray().map(function (v) { return Math.round(v * 10) / 10; }); },
     tourAt: function (p) { if (!tour) startTour(); if (tour) tour.t0 = performance.now() - p * tour.dur; }

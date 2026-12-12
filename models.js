@@ -933,6 +933,26 @@
     M.kurpacha = new THREE.MeshStandardMaterial({ color: 0xb23a48, roughness: 1 });
     M.floorWet = new THREE.MeshStandardMaterial({ color: 0xb7cad3, roughness: 0.6 });
     M.innerWall = new THREE.MeshStandardMaterial({ color: 0xf3ede2, roughness: 0.9 });
+    // ichki pardoz va maishiy texnika
+    M.skirt = new THREE.MeshStandardMaterial({ color: 0xf2eee6, roughness: 0.6 });
+    M.ceilWhite = new THREE.MeshStandardMaterial({ color: 0xfbfaf6, roughness: 0.95 });
+    M.ceilWood = new THREE.MeshStandardMaterial({ map: ceilingTexture(), roughness: 0.85 });
+    M.lampGlow = new THREE.MeshStandardMaterial({ color: 0xfff6e2, emissive: 0xffe6b0, emissiveIntensity: 0.9, roughness: 0.5 });
+    M.screen = new THREE.MeshStandardMaterial({ color: 0x0b0d10, roughness: 0.25, metalness: 0.4 });
+    M.tvImg = new THREE.MeshBasicMaterial({ map: tvTexture(), toneMapped: false });
+    M.appliance = new THREE.MeshStandardMaterial({ color: 0xf4f5f6, roughness: 0.3, metalness: 0.1 });
+    M.steel = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.3, metalness: 0.85 });
+    M.mirror = new THREE.MeshStandardMaterial({ color: 0xcfe0ea, roughness: 0.08, metalness: 0.25, emissive: 0x2b3a44, emissiveIntensity: 0.5 });
+    M.kitchenFront = new THREE.MeshStandardMaterial({ color: 0xe8dcc6, roughness: 0.45 });
+    M.tileWall = new THREE.MeshStandardMaterial({ map: wallpaperTexture('#f4f1ea', 'tile'), roughness: 0.3 });
+    M.ovenGlass = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.1, metalness: 0.5 });
+    M.ledBlue = new THREE.MeshBasicMaterial({ color: 0x4fc3ff });
+    M.fruitR = new THREE.MeshStandardMaterial({ color: 0xc8352b, roughness: 0.5 });
+    M.fruitG = new THREE.MeshStandardMaterial({ color: 0x7fae3a, roughness: 0.5 });
+    M.coat = new THREE.MeshStandardMaterial({ color: 0x3e4b5e, roughness: 1 });
+    M.coat2 = new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 1 });
+    M.box = new THREE.MeshStandardMaterial({ color: 0xc9a77a, roughness: 1 });
+    M.tulle = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
     M.textile = new THREE.MeshStandardMaterial({ color: 0xb8322f, roughness: 0.9 });
     M.cow = new THREE.MeshStandardMaterial({ color: 0x7a4f2e, roughness: 1 });
     M.sheep = new THREE.MeshStandardMaterial({ color: 0xf0ece2, roughness: 1 });
@@ -1133,125 +1153,582 @@
   ================================================================== */
 
   /* -------- 5.1 ASOSIY YASHASH UYI -------- */
-  /* ---------------- Mebel (Planirovka rejimida ko'rinadi) ---------------- */
-  function furnishRoom(M, grp, r, inner) {
-    if (r.corridor || r.stairs) return;
+  /* ---------------- Ichki pardoz: oboy, kafel, shift ---------------- */
+  var WP_THEMES = {
+    krem: { main: '#e9dcc0', bed: '#efe4d2', curtain: 0x9c6b3e, sofa: 0x6e4b36, accent: 0xc9a25a },
+    havorang: { main: '#cfdfe8', bed: '#dfe8ef', curtain: 0x3d5f7f, sofa: 0x34506b, accent: 0xd9c7a0 },
+    yashil: { main: '#d6e2c6', bed: '#e6edd9', curtain: 0x5a7246, sofa: 0x4d6641, accent: 0xd8b26a },
+    pushti: { main: '#efd8d3', bed: '#f4e4e2', curtain: 0x9a4f5c, sofa: 0x7d4652, accent: 0xd9b48a }
+  };
+  function wallpaperTexture(base, kind) {
+    var key = 'wp_' + base + '_' + kind;
+    if (TEX_CACHE[key]) return TEX_CACHE[key];
+    var S = 128, c = makeCanvas(S, S), ctx = c.getContext('2d');
+    ctx.fillStyle = base; ctx.fillRect(0, 0, S, S);
+    var dark = shade(base, -0.13), light = shade(base, 0.08);
+    if (kind === 'damask') {
+      var motif = function (x, y, s) {
+        ctx.save(); ctx.translate(x, y); ctx.fillStyle = dark; ctx.globalAlpha = 0.55;
+        for (var k = 0; k < 4; k++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.beginPath(); ctx.ellipse(0, -s * 0.42, s * 0.13, s * 0.36, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 0.35;
+        for (var k2 = 0; k2 < 4; k2++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.beginPath(); ctx.arc(s * 0.36, s * 0.36, s * 0.07, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 0.85; ctx.fillStyle = light;
+        ctx.beginPath(); ctx.arc(0, 0, s * 0.1, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      };
+      motif(S / 2, S / 2, 46);
+      [[0, 0], [S, 0], [0, S], [S, S]].forEach(function (p) { motif(p[0], p[1], 46); });
+      noise(ctx, S, S, 5);
+    } else if (kind === 'stripe') {
+      ctx.fillStyle = dark; ctx.globalAlpha = 0.35;
+      for (var i = 0; i < S; i += 32) { ctx.fillRect(i, 0, 10, S); ctx.fillRect(i + 14, 0, 2, S); }
+      ctx.globalAlpha = 1; noise(ctx, S, S, 5);
+    } else if (kind === 'tile') {
+      noise(ctx, S, S, 4);
+      ctx.strokeStyle = '#b9c4c9'; ctx.lineWidth = 2;
+      for (var j = 0; j <= S; j += S / 2) {
+        ctx.beginPath(); ctx.moveTo(j, 0); ctx.lineTo(j, S); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, j); ctx.lineTo(S, j); ctx.stroke();
+      }
+    } else noise(ctx, S, S, 6);
+    var sz = kind === 'tile' ? 0.6 : 0.53;
+    return (TEX_CACHE[key] = finishTex(c, sz, kind === 'tile' ? 0.6 : 0.53));
+  }
+  function wallMat(M, base, kind) {
+    M._wp = M._wp || {};
+    var key = base + kind;
+    if (!M._wp[key]) M._wp[key] = new THREE.MeshStandardMaterial({ map: wallpaperTexture(base, kind), roughness: kind === 'tile' ? 0.3 : 0.92 });
+    return M._wp[key];
+  }
+  function cmat(M, hex, rough, extra) {
+    M._cm = M._cm || {};
+    var key = hex + '_' + rough + (extra ? JSON.stringify(extra) : '');
+    if (!M._cm[key]) {
+      var o = { color: hex, roughness: rough === undefined ? 0.8 : rough };
+      if (extra) for (var k in extra) o[k] = extra[k];
+      M._cm[key] = new THREE.MeshStandardMaterial(o);
+    }
+    return M._cm[key];
+  }
+  function tvTexture() {
+    if (TEX_CACHE.tv) return TEX_CACHE.tv;
+    var c = makeCanvas(256, 144), ctx = c.getContext('2d');
+    var g = ctx.createLinearGradient(0, 0, 0, 144);
+    g.addColorStop(0, '#5fa8e0'); g.addColorStop(0.6, '#cfe6f4'); g.addColorStop(0.61, '#6e9c4a'); g.addColorStop(1, '#3f6e2c');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 144);
+    ctx.fillStyle = '#8a8fa6';
+    ctx.beginPath(); ctx.moveTo(20, 88); ctx.lineTo(90, 30); ctx.lineTo(150, 88); ctx.fill();
+    ctx.fillStyle = '#a9aec2';
+    ctx.beginPath(); ctx.moveTo(110, 88); ctx.lineTo(180, 40); ctx.lineTo(250, 88); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(78, 40); ctx.lineTo(90, 30); ctx.lineTo(102, 40); ctx.fill();
+    ctx.fillStyle = '#ffd860'; ctx.beginPath(); ctx.arc(215, 22, 10, 0, Math.PI * 2); ctx.fill();
+    var t = new THREE.CanvasTexture(c);
+    return (TEX_CACHE.tv = t);
+  }
+  function artTexture(i) {
+    var key = 'art' + i;
+    if (TEX_CACHE[key]) return TEX_CACHE[key];
+    var c = makeCanvas(128, 96), ctx = c.getContext('2d');
+    var pals = [['#e9c46a', '#2a9d8f', '#264653'], ['#f4a261', '#e76f51', '#3d405b'], ['#a8dadc', '#457b9d', '#1d3557']];
+    var p = pals[i % pals.length];
+    ctx.fillStyle = p[0]; ctx.fillRect(0, 0, 128, 96);
+    ctx.fillStyle = p[1]; ctx.beginPath(); ctx.moveTo(0, 70); ctx.quadraticCurveTo(50, 30, 128, 60); ctx.lineTo(128, 96); ctx.lineTo(0, 96); ctx.fill();
+    ctx.fillStyle = p[2]; ctx.beginPath(); ctx.moveTo(0, 86); ctx.quadraticCurveTo(70, 60, 128, 84); ctx.lineTo(128, 96); ctx.lineTo(0, 96); ctx.fill();
+    ctx.fillStyle = '#fff6d8'; ctx.beginPath(); ctx.arc(96, 26, 11, 0, Math.PI * 2); ctx.fill();
+    return (TEX_CACHE[key] = new THREE.CanvasTexture(c));
+  }
+  function ceilingTexture() {
+    if (TEX_CACHE.ceilWood) return TEX_CACHE.ceilWood;
+    var c = makeCanvas(64, 128), ctx = c.getContext('2d');
+    ctx.fillStyle = '#b9895a'; ctx.fillRect(0, 0, 64, 128);
+    ctx.fillStyle = '#9c6e43';
+    for (var i = 0; i < 64; i += 16) ctx.fillRect(i, 0, 2, 128);
+    noise(ctx, 64, 128, 18);
+    return (TEX_CACHE.ceilWood = finishTex(c, 0.4, 0.8));
+  }
+  function roomWallMat(M, s, name) {
+    var th = WP_THEMES[s.oboyTheme] || WP_THEMES.krem, pat = s.interior === 'boyoq' ? 'plain' : 'damask';
+    if (/Sanuzel|Hammom|Qozonxona/.test(name)) return wallMat(M, '#eef2f3', 'tile');
+    if (/Oshxona/.test(name)) return wallMat(M, '#f3ecdc', 'plain');
+    if (/Kladovka|Garderob|Ombor/.test(name)) return wallMat(M, '#ece6da', 'plain');
+    if (/Mehmon|Zal/.test(name)) return wallMat(M, th.main, pat);
+    if (/Dahliz|Koridor|Zina/.test(name)) return wallMat(M, '#e7dcc9', pat === 'plain' ? 'plain' : 'stripe');
+    return wallMat(M, th.bed, pat);
+  }
+  // xonaning ichki chegaralari (devor yuzalari)
+  function roomBox(r, inner) {
     var eps = 0.01, IT = INNER_T;
-    var a0 = r.x0 + (r.x0 > inner.x0 + eps ? IT / 2 : 0) + 0.04;
-    var a1 = r.x1 - (r.x1 < inner.x1 - eps ? IT / 2 : 0) - 0.04;
-    var b0 = r.z0 + (r.z0 > inner.z0 + eps ? IT / 2 : 0) + 0.04;
-    var b1 = r.z1 - (r.z1 < inner.z1 - eps ? IT / 2 : 0) - 0.04;
+    return {
+      a0: r.x0 + (r.x0 > inner.x0 + eps ? IT / 2 : 0),
+      a1: r.x1 - (r.x1 < inner.x1 - eps ? IT / 2 : 0),
+      b0: r.z0 + (r.z0 > inner.z0 + eps ? IT / 2 : 0),
+      b1: r.z1 - (r.z1 < inner.z1 - eps ? IT / 2 : 0)
+    };
+  }
+  /* Xona devorlarini oboy/kafel bilan qoplash, plintus. doorList: [{h:true|false, at, c, w}] */
+  function finishRoom(M, grp, r, inner, H, mat, doorList) {
+    var rb = roomBox(r, inner), LT = 0.012, tol = OUTER_T / 2 + 0.07;
+    var y0 = 0.04, hh = H - 0.05 - y0;
+    var sides = [
+      { h: true, f: rb.b0, sg: 1, s0: rb.a0, s1: rb.a1 },
+      { h: true, f: rb.b1, sg: -1, s0: rb.a0, s1: rb.a1 },
+      { h: false, f: rb.a0, sg: 1, s0: rb.b0, s1: rb.b1 },
+      { h: false, f: rb.a1, sg: -1, s0: rb.b0, s1: rb.b1 }
+    ];
+    sides.forEach(function (sd) {
+      var gaps = doorList.filter(function (dg) {
+        return dg.h === sd.h && Math.abs(dg.at - sd.f) <= tol && dg.c > sd.s0 - 0.05 && dg.c < sd.s1 + 0.05;
+      }).map(function (dg) { return { c: dg.c, w: dg.w }; });
+      var p = sd.f + sd.sg * (LT / 2 + 0.004), q = sd.f + sd.sg * 0.016;
+      if (sd.h) {
+        wallSegments(grp, sd.s0, p, sd.s1, p, hh, LT, y0, mat, gaps);
+        wallSegments(grp, sd.s0, q, sd.s1, q, 0.08, 0.024, y0, M.skirt, gaps);
+      } else {
+        wallSegments(grp, p, sd.s0, p, sd.s1, hh, LT, y0, mat, gaps);
+        wallSegments(grp, q, sd.s0, q, sd.s1, 0.08, 0.024, y0, M.skirt, gaps);
+      }
+    });
+  }
+  /* Shift (faqat ichkaridan ko'rish rejimida) + chiroqlar */
+  function ceilingRoom(M, grp, r, inner, H, s) {
+    if (r.stairs) return;
+    var rb = roomBox(r, inner), W = rb.a1 - rb.a0, D = rb.b1 - rb.b0;
+    var cx = (rb.a0 + rb.a1) / 2, cz = (rb.b0 + rb.b1) / 2, yC = H - 0.06;
+    var wood = s.ceiling !== 'gips';
+    grp.add(box(W, 0.02, D, wood ? M.ceilWood : M.ceilWhite, cx, yC, cz, { cast: false }));
+    if (wood) {
+      // stropil to'sinlari (vasa ustida)
+      for (var x = rb.a0 + 0.55; x < rb.a1 - 0.3; x += 0.75) grp.add(box(0.12, 0.14, D, M.woodDark, x, yC - 0.08, cz, { cast: false }));
+    } else {
+      // gips karniz
+      [[W, 0.08, 0.08, cx, rb.b0 + 0.04], [W, 0.08, 0.08, cx, rb.b1 - 0.04]].forEach(function (k) { grp.add(box(k[0], k[1], k[2], M.ceilWhite, k[3], yC - 0.05, k[4], { cast: false })); });
+      [[0.08, 0.08, D, rb.a0 + 0.04], [0.08, 0.08, D, rb.a1 - 0.04]].forEach(function (k) { grp.add(box(k[0], k[1], k[2], M.ceilWhite, k[3], yC - 0.05, cz, { cast: false })); });
+    }
+    if (r.corridor && W * D < 3) return;
+    var lowY = wood ? yC - 0.16 : yC - 0.02;
+    if (/Mehmon|Zal/.test(r.name)) {
+      // qandil (lyustra)
+      var ch = new THREE.Group(); ch.position.set(cx, lowY, cz);
+      ch.add(cyl(0.012, 0.012, 0.45, M.gold, 0, -0.22, 0, 6));
+      var ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.018, 6, 20), M.gold);
+      ring.rotation.x = Math.PI / 2; ring.position.y = -0.48; ch.add(ring);
+      for (var k = 0; k < 6; k++) {
+        var a = k / 6 * Math.PI * 2;
+        var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), M.lampGlow);
+        bulb.position.set(Math.cos(a) * 0.32, -0.42, Math.sin(a) * 0.32); ch.add(bulb);
+      }
+      var mid = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), M.lampGlow); mid.position.y = -0.56; ch.add(mid);
+      grp.add(ch);
+    } else {
+      var lp = cyl(0.22, 0.22, 0.05, M.lampGlow, cx, lowY - 0.025, cz, 20);
+      lp.castShadow = false; grp.add(lp);
+    }
+  }
+
+  /* ---------------- Mebel va maishiy texnika (Planirovka va ichki 360° rejimida) ---------------- */
+  function furnishRoom(M, grp, r, inner, H, s) {
+    if (r.stairs) return null;
+    var th = WP_THEMES[s.oboyTheme] || WP_THEMES.krem;
+    var rb = roomBox(r, inner);
+    var a0 = rb.a0 + 0.04, a1 = rb.a1 - 0.04, b0 = rb.b0 + 0.04, b1 = rb.b1 - 0.04;
     var W = a1 - a0, Dd = b1 - b0, cx = (a0 + a1) / 2, cz = (b0 + b1) / 2;
-    if (W < 0.8 || Dd < 0.8) return;
-    var doorZ0 = r.row === 'street' || !!r.door;   // eshik qaysi devorda
-    var farZ = doorZ0 ? b1 : b0, fs = doorZ0 ? -1 : 1; // uzoq devor va unga yo'nalish
+    if (W < 0.8 || Dd < 0.8) return null;
+    var doorZ0 = r.row === 'street' || !!r.door;
+    var farZ = doorZ0 ? b1 : b0, fs = doorZ0 ? -1 : 1;
     var y0 = 0.04;
-    function put(w, h, d, mat, x, y, z) {
-      var m = new THREE.Mesh(worldBox(w, h, d), mat);
-      m.position.set(x, y0 + y, z);
-      m.castShadow = false; m.receiveShadow = true;
-      grp.add(m);
-      return m;
+    var PI = Math.PI;
+    var VIEW = [-1, 0];
+    var sofaM = cmat(M, th.sofa, 1), cushM = cmat(M, th.accent, 1);
+    // buyum: lokal koordinatada, old tomoni +z
+    function item(x, z, rot, y) {
+      var g = new THREE.Group();
+      g.position.set(x, y0 + (y || 0), z); g.rotation.y = rot || 0;
+      grp.add(g);
+      g.b = function (w, h, d, mat, px, py, pz) {
+        var m = new THREE.Mesh(worldBox(w, h, d), mat);
+        m.position.set(px || 0, py || 0, pz || 0); m.receiveShadow = true;
+        g.add(m); return m;
+      };
+      g.c = function (rt, rbm, h, mat, px, py, pz, seg) {
+        var m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rbm, h, seg || 12), mat);
+        m.position.set(px || 0, py || 0, pz || 0); g.add(m); return m;
+      };
+      return g;
+    }
+    function legs(g, w, d, h, mat, th2) {
+      var t2 = th2 || 0.05;
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (q) { g.b(t2, h, t2, mat, q[0] * (w / 2 - t2), h / 2, q[1] * (d / 2 - t2)); });
+    }
+    function sofa(x, z, rot, L, mat) {
+      var g = item(x, z, rot), n = L > 1.6 ? 3 : (L > 1.2 ? 2 : 1), cw = (L - 0.4) / n;
+      g.b(L, 0.3, 0.9, mat, 0, 0.23, 0);
+      for (var i = 0; i < n; i++) g.b(cw - 0.03, 0.14, 0.66, mat, -L / 2 + 0.2 + cw * (i + 0.5), 0.45, 0.1);
+      g.b(L - 0.36, 0.48, 0.2, mat, 0, 0.62, -0.33);
+      g.b(0.2, 0.62, 0.9, mat, -L / 2 + 0.1, 0.31, 0); g.b(0.2, 0.62, 0.9, mat, L / 2 - 0.1, 0.31, 0);
+      for (var j = 0; j < Math.min(n, 2); j++) {
+        var pl = g.b(0.42, 0.38, 0.12, cushM, (j ? 1 : -1) * (L / 2 - 0.45), 0.7, -0.17); pl.rotation.x = -0.25;
+      }
+      legs(g, L, 0.86, 0.08, M.woodDark, 0.06);
+      return g;
+    }
+    function chair(x, z, rot, seatM) {
+      var g = item(x, z, rot);
+      g.b(0.44, 0.05, 0.44, M.woodDark, 0, 0.45, 0);
+      g.b(0.42, 0.05, 0.42, seatM || cushM, 0, 0.5, 0.01);
+      legs(g, 0.44, 0.44, 0.45, M.woodDark, 0.04);
+      g.b(0.44, 0.52, 0.04, M.woodDark, 0, 0.74, -0.2);
+      g.b(0.36, 0.36, 0.03, seatM || cushM, 0, 0.76, -0.175);
+      return g;
+    }
+    function table(x, z, rot, L, Wt, cloth) {
+      var g = item(x, z, rot);
+      g.b(L, 0.05, Wt, M.wood, 0, 0.74, 0);
+      legs(g, L - 0.1, Wt - 0.1, 0.72, M.woodDark, 0.07);
+      if (cloth) {
+        g.b(L * 0.8, 0.01, Wt * 0.5, M.textile, 0, 0.77, 0);
+        g.c(0.16, 0.1, 0.08, M.ceramic, 0, 0.81, 0, 14);                     // meva idish
+        [[-0.06, 0.03], [0.05, -0.02], [0.0, 0.07]].forEach(function (p, i) {
+          var f = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), i === 1 ? M.fruitG : M.fruitR);
+          f.position.set(p[0], 0.86, p[1]); g.add(f);
+        });
+        var nP = Math.max(1, Math.floor(L / 0.6));
+        for (var i2 = 0; i2 < nP; i2++) {
+          var px = -L / 2 + L / nP * (i2 + 0.5);
+          g.c(0.12, 0.1, 0.015, M.ceramic, px, 0.775, Wt / 2 - 0.2, 14);
+          g.c(0.12, 0.1, 0.015, M.ceramic, px, 0.775, -Wt / 2 + 0.2, 14);
+        }
+      }
+      return g;
+    }
+    function tvUnit(x, z, rot, L) {
+      var g = item(x, z, rot);
+      g.b(L, 0.45, 0.42, M.woodDark, 0, 0.27, 0);
+      g.b(L - 0.06, 0.01, 0.01, M.gold, 0, 0.3, 0.215);
+      var tw = Math.min(1.4, L - 0.2), th3 = tw * 0.58;
+      g.b(0.3, 0.04, 0.2, M.counter, 0, 0.52, 0);
+      g.b(0.06, 0.12, 0.04, M.counter, 0, 0.6, -0.02);
+      g.b(tw, th3, 0.05, M.screen, 0, 0.66 + th3 / 2, -0.02);
+      var scr = new THREE.Mesh(new THREE.PlaneGeometry(tw - 0.04, th3 - 0.04), M.tvImg);
+      scr.position.set(0, 0.66 + th3 / 2, 0.006); g.add(scr);
+      g.b(0.7, 0.07, 0.09, M.counter, 0, 0.53, 0.12);                          // soundbar
+      if (L > 1.9) { g.c(0.1, 0.13, 0.22, M.ceramic, -L / 2 + 0.22, 0.6, 0, 12); g.b(0.03, 0.35, 0.03, M.leafDark, -L / 2 + 0.22, 0.85, 0); }
+      return g;
+    }
+    function ac(x, z, rot, y) {
+      var g = item(x, z, rot, y);
+      g.b(0.86, 0.28, 0.2, M.appliance, 0, 0, 0.1);
+      g.b(0.78, 0.03, 0.01, M.counter, 0, -0.08, 0.205);
+      var led = g.b(0.03, 0.015, 0.01, M.ledBlue, 0.3, 0.06, 0.205);
+      led.castShadow = false;
+      return g;
+    }
+    function picture(x, z, rot, y, w, h, i) {
+      var g = item(x, z, rot, y);
+      g.b(w + 0.08, h + 0.08, 0.03, M.gold, 0, 0, 0.015);
+      var p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), cmat(M, 0xffffff, 0.9, { map: artTexture(i || 0) }));
+      p.position.z = 0.032; g.add(p);
+      return g;
+    }
+    function plant(x, z) {
+      var g = item(x, z, 0);
+      g.c(0.16, 0.12, 0.34, M.clay, 0, 0.17, 0, 12);
+      [[0, 0.62, 0, 0.2], [0.1, 0.5, 0.06, 0.15], [-0.09, 0.55, -0.05, 0.16], [0.02, 0.8, -0.04, 0.13]].forEach(function (p) {
+        var l = new THREE.Mesh(new THREE.IcosahedronGeometry(p[3], 0), M.leaf); l.position.set(p[0], p[1], p[2]); g.add(l);
+      });
+      return g;
+    }
+    function floorLamp(x, z) {
+      var g = item(x, z, 0);
+      g.c(0.14, 0.16, 0.03, M.counter, 0, 0.015, 0, 14);
+      g.c(0.012, 0.012, 1.5, M.gold, 0, 0.77, 0, 6);
+      g.c(0.13, 0.2, 0.26, M.lampGlow, 0, 1.55, 0, 14);
+      return g;
+    }
+    function wardrobe(x, z, rot, L) {
+      var g = item(x, z, rot);
+      g.b(L, 2.15, 0.6, M.woodLight, 0, 1.075, 0);
+      var n = Math.max(2, Math.round(L / 0.5));
+      for (var i = 1; i < n; i++) g.b(0.012, 2.05, 0.01, M.woodDark, -L / 2 + L / n * i, 1.08, 0.302);
+      for (var j = 0; j < n; j++) g.b(0.02, 0.25, 0.025, M.steel, -L / 2 + L / n * (j + 0.5) + (j % 2 ? -0.06 : 0.06) * (L / n > 0.4 ? 3 : 1), 1.05, 0.31);
+      if (L >= 1.2) g.b(0.4, 1.4, 0.01, M.mirror, 0, 1.15, 0.305);
+      return g;
+    }
+    function kitchenRun(x, z, rot, L, wantStove) {
+      var g = item(x, z, rot);
+      g.b(L, 0.82, 0.58, M.kitchenFront, 0, 0.45, 0);
+      g.b(L, 0.08, 0.56, M.counter, 0, 0.04, -0.01);
+      g.b(L + 0.02, 0.04, 0.62, M.counter, 0, 0.88, 0.01);
+      var n = Math.max(2, Math.round(L / 0.6));
+      for (var i = 1; i < n; i++) g.b(0.01, 0.76, 0.01, M.counter, -L / 2 + L / n * i, 0.46, 0.292);
+      for (var j = 0; j < n; j++) g.b(0.3, 0.02, 0.025, M.steel, -L / 2 + L / n * (j + 0.5), 0.78, 0.3);
+      // yuqori shkaflar va fartuk
+      g.b(L, 0.7, 0.34, M.kitchenFront, 0, 1.92, -0.12);
+      g.b(L, 0.6, 0.01, M.tileWall, 0, 1.2, -0.285);
+      // rakovina
+      var sx = -L / 2 + Math.min(0.5, L * 0.22);
+      g.b(0.5, 0.02, 0.4, M.steel, sx, 0.905, 0.02);
+      g.c(0.015, 0.015, 0.3, M.steel, sx, 1.05, -0.2, 6);
+      g.b(0.02, 0.02, 0.16, M.steel, sx, 1.19, -0.13);
+      if (wantStove && L >= 1.5) {
+        var px = Math.min(L / 2 - 0.4, sx + 1.0);
+        g.b(0.58, 0.02, 0.52, M.screen, px, 0.91, 0.02);
+        [[-0.13, -0.11], [0.13, -0.11], [-0.13, 0.13], [0.13, 0.13]].forEach(function (q) { g.c(0.07, 0.07, 0.015, M.counter, px + q[0], 0.925, q[1] + 0.02, 12); });
+        g.b(0.56, 0.42, 0.01, M.ovenGlass, px, 0.5, 0.295);
+        g.b(0.6, 0.4, 0.45, M.steel, px, 1.75, -0.07);                     // vityajka
+        g.b(0.5, 0.28, 0.36, M.appliance, L / 2 - 0.3, 1.05, -0.06);      // mikroto'lqinli pech
+        g.b(0.33, 0.2, 0.01, M.screen, L / 2 - 0.34, 1.05, 0.125);
+      }
+      return g;
+    }
+    function fridge(x, z, rot) {
+      var g = item(x, z, rot);
+      g.b(0.62, 1.85, 0.62, M.appliance, 0, 0.925, 0);
+      g.b(0.6, 0.01, 0.01, M.counter, 0, 1.2, 0.312);
+      g.b(0.03, 0.5, 0.04, M.steel, 0.24, 1.5, 0.33);
+      g.b(0.03, 0.35, 0.04, M.steel, 0.24, 0.9, 0.33);
+      return g;
+    }
+    function washer(x, z, rot) {
+      var g = item(x, z, rot);
+      g.b(0.6, 0.85, 0.58, M.appliance, 0, 0.425, 0);
+      var d1 = g.c(0.2, 0.2, 0.03, M.steel, 0, 0.42, 0.29, 20); d1.rotation.x = PI / 2;
+      var d2 = g.c(0.15, 0.15, 0.035, M.ovenGlass, 0, 0.42, 0.29, 20); d2.rotation.x = PI / 2;
+      g.b(0.52, 0.1, 0.01, M.counter, 0, 0.77, 0.291);
+      return g;
+    }
+    function bed(x, z, rot, bw) {
+      // bosh tomoni -z
+      var L = 2.05, g = item(x, z, rot);
+      g.b(bw, 0.3, L, M.woodDark, 0, 0.2, 0);
+      g.b(bw - 0.06, 0.18, L - 0.1, M.linen, 0, 0.44, 0.03);
+      g.b(bw + 0.02, 0.06, L * 0.6, M.blanket, 0, 0.55, L * 0.2);
+      g.b(bw + 0.1, 1.0, 0.08, sofaM, 0, 0.55, -L / 2 + 0.04);
+      if (bw > 1.2) { g.b(bw * 0.42, 0.13, 0.36, M.linen, -bw / 4, 0.59, -L / 2 + 0.3); g.b(bw * 0.42, 0.13, 0.36, M.linen, bw / 4, 0.59, -L / 2 + 0.3); }
+      else g.b(bw * 0.8, 0.13, 0.36, M.linen, 0, 0.59, -L / 2 + 0.3);
+      return g;
+    }
+    function nightstand(x, z, rot) {
+      var g = item(x, z, rot);
+      g.b(0.42, 0.5, 0.4, M.woodLight, 0, 0.25, 0);
+      g.b(0.3, 0.015, 0.01, M.gold, 0, 0.36, 0.205);
+      g.c(0.05, 0.07, 0.18, M.ceramic, 0, 0.59, 0, 10);
+      g.c(0.1, 0.14, 0.16, M.lampGlow, 0, 0.75, 0, 12);
+      return g;
+    }
+    function rug(x, z, w, d, mat) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.012, d), mat || M.carpet);
+      m.position.set(x, y0 + 0.006, z); m.receiveShadow = true; grp.add(m); return m;
     }
     var n = r.name;
+    var tall = H >= 2.6;
+
+    if (r.corridor) {
+      if (W > 1.2 && Dd > 1.2) rug(cx, cz, Math.max(0.6, W - 0.6), Math.max(0.6, Dd - 0.6), M.carpet);
+      else rug(cx, cz, W > Dd ? W - 0.6 : 0.7, W > Dd ? 0.7 : Dd - 0.6, M.carpet);
+      return VIEW;
+    }
     if (/Sanuzel|Hammom/.test(n)) {
-      put(0.55, 0.4, 0.38, M.ceramic, a0 + 0.3, 0.2, cz);            // unitaz
-      put(0.18, 0.38, 0.4, M.ceramic, a0 + 0.09, 0.6, cz);
-      if (W > 1.3) {
-        put(0.45, 0.8, 0.55, M.woodLight, a1 - 0.23, 0.4, cz);       // rakovina tumbasi
-        put(0.47, 0.12, 0.57, M.ceramic, a1 - 0.24, 0.86, cz);
+      var tl = item(a0 + 0.36, cz, PI / 2);                                      // unitaz
+      tl.c(0.17, 0.13, 0.4, M.ceramic, 0, 0.2, 0.05, 14);
+      tl.b(0.4, 0.05, 0.44, M.ceramic, 0, 0.42, 0.05);
+      tl.b(0.38, 0.36, 0.17, M.ceramic, 0, 0.62, -0.2);
+      if (W > 1.3) {                                                           // rakovina + oyna
+        var sk = item(a1 - 0.24, cz, -PI / 2);
+        sk.b(0.55, 0.78, 0.45, M.woodLight, 0, 0.39, 0);
+        sk.b(0.58, 0.1, 0.48, M.ceramic, 0, 0.84, 0);
+        sk.c(0.015, 0.015, 0.2, M.steel, 0, 0.98, -0.16, 6);
+        sk.b(0.55, 0.75, 0.02, M.mirror, 0, 1.55, -0.21);
       }
-      if (Dd >= 2.4 && W >= 1.5) {                                    // vanna
-        var bw = Math.min(1.7, W - 0.1);
-        put(bw, 0.55, 0.72, M.ceramic, cx, 0.28, farZ + fs * 0.38);
-        put(bw - 0.16, 0.02, 0.56, M.water, cx, 0.56, farZ + fs * 0.38);
-      } else if (Dd >= 1.8) {                                         // dush poddoni
-        put(0.85, 0.08, 0.85, M.ceramic, a1 - 0.45, 0.04, farZ + fs * 0.45);
+      if (Dd >= 2.4 && W >= 1.5) {                                              // vanna
+        var bwd = Math.min(1.7, W - 0.1);
+        var ba = item(cx, farZ + fs * 0.38, 0);
+        ba.b(bwd, 0.55, 0.72, M.ceramic, 0, 0.28, 0);
+        ba.b(bwd - 0.16, 0.02, 0.56, M.water, 0, 0.5, 0);
+        ba.c(0.015, 0.015, 0.9, M.steel, bwd / 2 - 0.2, 1.1, fs < 0 ? 0.33 : -0.33, 6);
+        ba.c(0.07, 0.07, 0.02, M.steel, bwd / 2 - 0.2, 1.55, fs < 0 ? 0.28 : -0.28, 10);
+      } else if (Dd >= 1.8) {
+        put0(0.85, 0.08, 0.85, M.ceramic, a1 - 0.45, 0.04, farZ + fs * 0.45);
       }
-      return;
+      VIEW = Dd >= 2.4 && W >= 1.5 ? [0, -fs] : [1, 0];
+      if (W >= 1.5 && Dd >= 2.2) washer(a0 + 0.32, cz + (doorZ0 ? 0.75 : -0.75) * (Dd > 3 ? 1.3 : 1), PI / 2);
+      if (tall) {                                                               // suv isitgich (boyler)
+        var bo = item(a0 + 0.25, cz + (doorZ0 ? -1 : 1) * Math.max(0, Dd / 2 - 0.35), PI / 2, 1.75);
+        bo.c(0.22, 0.22, 0.75, M.appliance, 0, 0, 0, 16);
+      }
+      return VIEW;
+    }
+    function put0(w, h, d, mat, x, y, z) {
+      var m = new THREE.Mesh(worldBox(w, h, d), mat);
+      m.position.set(x, y0 + y, z); m.receiveShadow = true; grp.add(m); return m;
     }
     if (/Oshxona/.test(n)) {
-      var cl = Dd - 0.3;
-      put(0.6, 0.86, cl, M.woodLight, a0 + 0.3, 0.43, cz);           // pastki shkaflar
-      put(0.63, 0.04, cl, M.counter, a0 + 0.31, 0.88, cz);           // stoleshnitsa
-      put(0.36, 0.7, cl - 0.2, M.woodLight, a0 + 0.18, 1.85, cz);    // yuqori shkaflar
-      put(0.5, 0.02, 0.58, M.counter, a0 + 0.3, 0.91, cz - cl * 0.2); // plita
-      if (W > 2.4) {                                                  // stol + 4 stul
-        var tx = Math.min(a1 - 0.8, cx + 0.4);
-        put(0.8, 0.05, 1.2, M.wood, tx, 0.74, cz);
-        put(0.12, 0.72, 0.12, M.woodDark, tx, 0.36, cz);
-        [[-0.62, -0.3], [-0.62, 0.3], [0.62, -0.3], [0.62, 0.3]].forEach(function (c) {
-          put(0.4, 0.45, 0.4, M.fabric, tx + c[0], 0.23, cz + c[1]);
+      var runL = Dd - 0.2, hasFr = runL > 2.3;
+      var kL = hasFr ? runL - 0.7 : runL;
+      kitchenRun(a0 + 0.3, cz + (hasFr ? (doorZ0 ? -0.35 : 0.35) : 0), PI / 2, kL, true);
+      if (hasFr) fridge(a0 + 0.33, doorZ0 ? b1 - 0.36 : b0 + 0.36, PI / 2);
+      if (W > 2.4) {
+        var tx = Math.min(a1 - 0.8, cx + 0.45);
+        table(tx, cz, 0, 0.8, 1.2, true);
+        [[-0.55, -0.3, PI / 2], [-0.55, 0.3, PI / 2], [0.55, -0.3, -PI / 2], [0.55, 0.3, -PI / 2]].forEach(function (c) {
+          if (tx + c[0] < a1 - 0.2) chair(tx + c[0], cz + c[1], c[2]);
         });
       }
-      return;
+      if (/yashash|yemak/.test(n) && W >= 4.2 && Dd >= 3) sofa(a1 - 0.48, cz, -PI / 2, Math.min(2.0, Dd - 1.4), sofaM);
+      return VIEW;
+    }
+    if (/Mehmonxona|Zal/.test(n) && Dd > W + 0.4) {
+      // uzun xona: televizor qisqa devorda, uzun dasturxon stoli o'rtada
+      var tvL2 = Math.min(2.2, W - 0.8);
+      tvUnit(cx, farZ + fs * 0.22, fs > 0 ? 0 : PI, tvL2);
+      var sofaOk = W >= 3.55;
+      var tcx2 = sofaOk ? (a0 + a1 - 0.95) / 2 : cx;
+      var zA = farZ + fs * 1.6, zB = farZ + fs * (Dd - 0.9);
+      var tl2 = Math.min(3.4, Math.abs(zB - zA)), tcz = (zA + zB) / 2;
+      if (tl2 >= 1.2) {
+        rug(tcx2, tcz, Math.min(W - 0.5, 2.9), Math.min(Dd - 0.8, tl2 + 1.4), M.carpet);
+        table(tcx2, tcz, PI / 2, tl2, 0.95, true);
+        var nc2 = Math.max(1, Math.floor(tl2 / 0.62));
+        for (var cj = 0; cj < nc2; cj++) {
+          var chz = tcz - tl2 / 2 + tl2 / nc2 * (cj + 0.5);
+          chair(tcx2 - 0.475 - 0.28, chz, PI / 2);
+          chair(tcx2 + 0.475 + 0.28, chz, -PI / 2);
+        }
+      }
+      if (sofaOk) {
+        var sL2 = Math.min(2.4, tl2 + 0.2);
+        sofa(a1 - 0.48, tcz, -PI / 2, sL2, sofaM);
+        picture(a1 - 0.01, tcz, -PI / 2, 1.6, Math.min(1.2, sL2 * 0.5), 0.7, 0);
+      }
+      plant(a0 + 0.3, farZ + fs * 0.3);
+      if (W - tvL2 > 1.2) floorLamp(a1 - 0.3, farZ + fs * 0.3);
+      if (tall) ac(a0 + 0.01, tcz, PI / 2, 2.28);
+      VIEW = [0, -fs];
+      return VIEW;
     }
     if (/Mehmonxona|Zal/.test(n)) {
-      var cp = new THREE.Mesh(new THREE.BoxGeometry(W * 0.72, 0.012, Dd * 0.62), M.carpet);  // gilam (bitta naqsh)
-      cp.position.set(cx, y0 + 0.006, cz); cp.receiveShadow = true; grp.add(cp);
-      if (W >= 2.6) {                                                 // javon + televizor
-        var jl = Math.min(2.6, Dd - 1.0);
-        put(0.45, 2.0, jl, M.woodDark, a0 + 0.23, 1.0, cz);
-        put(0.05, 0.62, Math.min(1.2, jl - 0.3), M.counter, a0 + 0.48, 1.15, cz);
+      var tvL = Math.min(2.2, Dd - 0.8);
+      tvUnit(a0 + 0.22, cz, PI / 2, tvL);
+      var sL = Math.min(2.4, Dd - 1.0), hasSofa = W >= 3.2 && sL >= 1.2;
+      if (hasSofa) sofa(a1 - 0.48, cz, -PI / 2, sL, sofaM);
+      var m0 = a0 + 1.0, m1 = hasSofa ? a1 - 1.25 : a1 - 0.3;
+      var tlen = Math.min(3.2, m1 - m0 - 0.6);
+      if (tlen >= 1.2 && Dd >= 2.8) {
+        var tcx = (m0 + m1) / 2, tWd = 0.95;
+        rug(tcx, cz, Math.min(W - 0.6, tlen + 1.6), Math.min(Dd - 0.6, 2.9), M.carpet);
+        table(tcx, cz, 0, tlen, tWd, true);
+        var nc = Math.max(1, Math.floor(tlen / 0.62));
+        for (var ci = 0; ci < nc; ci++) {
+          var chx = tcx - tlen / 2 + tlen / nc * (ci + 0.5);
+          chair(chx, cz + tWd / 2 + 0.28, PI);
+          chair(chx, cz - tWd / 2 - 0.28, 0);
+        }
+      } else {
+        rug(cx, cz, W * 0.62, Dd * 0.55, M.carpet);
+        var ct = item(hasSofa ? a1 - 1.45 : cx, cz, PI / 2);
+        ct.b(1.0, 0.04, 0.55, M.wood, 0, 0.42, 0); legs(ct, 0.95, 0.5, 0.4, M.woodDark, 0.05);
       }
-      if (W >= 3.4) {                                                 // divan
-        var sl = Math.min(2.3, Dd - 1.2);
-        put(0.85, 0.42, sl, M.fabric, a1 - 0.45, 0.21, cz);
-        put(0.22, 0.48, sl, M.fabric, a1 - 0.11, 0.62, cz);
-        put(0.85, 0.2, 0.18, M.fabric, a1 - 0.45, 0.52, cz - sl / 2 + 0.09);
-        put(0.85, 0.2, 0.18, M.fabric, a1 - 0.45, 0.52, cz + sl / 2 - 0.09);
+      if (hasSofa) {
+        picture(a1 - 0.01, cz, -PI / 2, 1.6, Math.min(1.2, sL * 0.5), 0.7, 0);
+        if (Dd - sL > 1.0) floorLamp(a1 - 0.25, cz + sL / 2 + 0.3);
       }
-      // xontaxta (past dasturxon stoli) va atrofida ko'rpachalar
-      var tlx = W >= 3.4 ? (a0 + 0.5 + a1 - 0.95) / 2 : cx;
-      var tl = Math.min(2.2, Dd * 0.5), tw = 0.85;
-      put(tw, 0.32, tl, M.wood, tlx, 0.16, cz);
-      put(tw + 0.04, 0.03, tl + 0.04, M.linen, tlx, 0.33, cz);
-      [-1, 1].forEach(function (sd) {
-        put(0.55, 0.08, tl, M.kurpacha, tlx + sd * (tw / 2 + 0.33), 0.04, cz);
-      });
-      return;
+      if (Dd - tvL > 1.0) plant(a0 + 0.3, cz - tvL / 2 - 0.3);
+      if (tall) ac(a1 - 0.01, cz + Math.max(0.2, Dd / 2 - 0.7) * (doorZ0 ? 1 : -1), -PI / 2, 2.28);
+      return VIEW;
     }
     if (/Kabinet/.test(n)) {
-      put(1.3, 0.05, 0.62, M.wood, cx, 0.74, farZ + fs * 0.33);
-      put(1.3, 0.7, 0.04, M.woodDark, cx, 0.37, farZ + fs * 0.05);
-      put(0.48, 0.48, 0.48, M.fabric, cx, 0.24, farZ + fs * 0.95);
-      put(0.05, 0.4, 0.55, M.counter, cx, 1.0, farZ + fs * 0.2);
-      if (W >= 2.4) put(0.36, 2.0, Math.min(1.6, Dd - 1.2), M.woodDark, a0 + 0.18, 1.0, cz);
-      return;
+      var dk = item(cx, farZ + fs * 0.33, fs > 0 ? 0 : PI);
+      dk.b(1.3, 0.05, 0.62, M.wood, 0, 0.74, 0); legs(dk, 1.3, 0.6, 0.72, M.woodDark, 0.05);
+      dk.b(0.56, 0.33, 0.03, M.screen, 0, 1.05, -0.12);
+      dk.b(0.4, 0.015, 0.14, M.counter, 0, 0.775, 0.1);
+      chair(cx, farZ + fs * 0.95, fs > 0 ? PI : 0, sofaM);
+      if (W >= 2.4) {
+        var bc = item(a0 + 0.18, cz, PI / 2), bl = Math.min(1.6, Dd - 1.2);
+        bc.b(bl, 2.0, 0.34, M.woodDark, 0, 1.0, 0);
+        var bookCols = [M.textile, M.blanket, M.fruitG, M.gold, M.kurpacha];
+        for (var sh = 0; sh < 4; sh++) for (var bk = 0; bk < 6; bk++) bc.b(bl / 7, 0.3, 0.05, bookCols[(sh + bk) % 5], -bl / 2 + bl / 6.5 * (bk + 0.6), 0.35 + sh * 0.45, 0.15);
+      }
+      return VIEW;
     }
     if (/Garderob|Kladovka|Ombor/.test(n)) {
-      put(0.5, 2.0, Dd - 0.2, M.woodLight, a0 + 0.25, 1.0, cz);
-      if (W > 1.7) put(0.5, 2.0, Dd - 0.2, M.woodLight, a1 - 0.25, 1.0, cz);
-      return;
+      var shL = Dd - 0.2;
+      [a0 + 0.22].concat(W > 1.7 ? [a1 - 0.22] : []).forEach(function (sxp, si) {
+        var sh2 = item(sxp, cz, si ? -PI / 2 : PI / 2);
+        for (var lv = 0; lv < 5; lv++) sh2.b(shL, 0.03, 0.4, M.woodLight, 0, 0.1 + lv * 0.45, 0);
+        sh2.b(0.03, 2.0, 0.4, M.woodLight, -shL / 2, 1.0, 0); sh2.b(0.03, 2.0, 0.4, M.woodLight, shL / 2, 1.0, 0);
+        for (var bx2 = 0; bx2 < Math.floor(shL / 0.45); bx2++) {
+          if ((bx2 + si) % 3 === 2) sh2.c(0.08, 0.08, 0.22, M.glass, -shL / 2 + 0.3 + bx2 * 0.45, 0.68, 0, 10);
+          else sh2.b(0.36, 0.28, 0.32, M.box, -shL / 2 + 0.3 + bx2 * 0.45, 0.26 + (bx2 % 2) * 0.9, 0);
+        }
+      });
+      return VIEW;
     }
     if (/Qozonxona/.test(n)) {
-      put(0.45, 0.75, 0.36, M.ceramic, a0 + 0.24, 1.35, cz - 0.3);
-      put(0.5, 1.4, 0.5, M.ceramic, a0 + 0.3, 0.7, cz + 0.4);
-      return;
+      var qb = item(a0 + 0.25, cz - 0.3, PI / 2);
+      qb.b(0.45, 0.75, 0.36, M.appliance, 0, 1.35, 0);
+      qb.b(0.3, 0.1, 0.01, M.screen, 0, 1.45, 0.185);
+      put0(0.5, 1.4, 0.5, M.appliance, a0 + 0.3, 0.7, cz + 0.4);
+      return VIEW;
     }
     if (/Dahliz/.test(n)) {
-      put(0.36, 0.9, Math.min(1.2, Dd - 0.6), M.woodLight, a0 + 0.18, 0.45, cz);
-      return;
+      VIEW = Dd > W ? [0, 1] : [-1, 0];
+      var shoeL = Math.min(1.2, Dd - 0.6);
+      var sc = item(a0 + 0.18, cz, PI / 2);
+      sc.b(shoeL, 0.9, 0.35, M.woodLight, 0, 0.45, 0);
+      sc.b(0.012, 0.84, 0.01, M.woodDark, 0, 0.45, 0.176);
+      sc.b(Math.min(0.7, shoeL), 1.0, 0.02, M.mirror, 0, 1.6, -0.15);
+      if (W > 1.6) {
+        var cr = item(a1 - 0.05, cz, -PI / 2);
+        cr.b(0.9, 0.08, 0.04, M.woodDark, 0, 1.75, 0.02);
+        for (var hk = 0; hk < 4; hk++) cr.b(0.02, 0.02, 0.1, M.gold, -0.33 + hk * 0.22, 1.7, 0.08);
+        cr.b(0.42, 0.95, 0.14, M.coat, -0.22, 1.2, 0.14);
+        cr.b(0.36, 0.8, 0.12, M.coat2, 0.25, 1.28, 0.13);
+        cr.b(0.5, 0.42, 0.25, M.woodDark, 0, 0.21, 0.13);
+      }
+      rug(cx, cz, Math.min(1.6, W - 0.8), Math.min(1.0, Dd - 0.6), M.carpet);
+      return VIEW;
     }
-    if (/Zina/.test(n)) return;
-    // qolgan barcha xonalar — yotoqxona: karavot, tumbochkalar, shkaf
-    var L = 2.05, bwid = (W >= 2.9 && Dd >= 2.6) ? 1.6 : 0.95;
+    if (/Zina/.test(n)) return VIEW;
+    // qolgan xonalar — yotoqxona
+    var bwid = (W >= 2.9 && Dd >= 2.6) ? 1.6 : 0.95;
     bwid = Math.min(bwid, Dd - 0.5);
-    put(L, 0.32, bwid, M.woodDark, a0 + L / 2 + 0.02, 0.16, cz);
-    put(L - 0.1, 0.16, bwid - 0.06, M.linen, a0 + L / 2 + 0.05, 0.4, cz);
-    put(L * 0.62, 0.05, bwid, M.blanket, a0 + L * 0.66, 0.5, cz);
-    put(0.08, 0.95, bwid + 0.12, M.woodDark, a0 + 0.06, 0.48, cz);
-    if (bwid > 1.2) {
-      put(0.34, 0.12, bwid * 0.42, M.linen, a0 + 0.32, 0.54, cz - bwid / 4);
-      put(0.34, 0.12, bwid * 0.42, M.linen, a0 + 0.32, 0.54, cz + bwid / 4);
-    } else put(0.34, 0.12, bwid * 0.8, M.linen, a0 + 0.32, 0.54, cz);
+    bed(a0 + 1.05, cz, PI / 2, bwid);
     if (Dd >= bwid + 1.2) {
-      put(0.42, 0.5, 0.42, M.woodLight, a0 + 0.24, 0.25, cz - bwid / 2 - 0.3);
-      put(0.42, 0.5, 0.42, M.woodLight, a0 + 0.24, 0.25, cz + bwid / 2 + 0.3);
+      nightstand(a0 + 0.24, cz - bwid / 2 - 0.3, PI / 2);
+      nightstand(a0 + 0.24, cz + bwid / 2 + 0.3, PI / 2);
     }
-    if (W >= L + 1.25) {
-      put(0.6, 2.1, Math.min(1.8, Dd - 1.0), M.woodLight, a1 - 0.3, 1.05, cz);
-    }
+    if (W >= 2.05 + 1.25) wardrobe(a1 - 0.31, cz, -PI / 2, Math.min(1.8, Dd - 1.0));
+    if (W >= 3.0) rug(a0 + 2.4, cz, 0.9, Math.min(1.8, Dd - 0.6), M.carpet);
+    picture(a0 + 0.01, cz, PI / 2, 1.55, Math.min(1.0, bwid * 0.6), 0.6, 1 + (r.x0 > 0 ? 1 : 0));
+    if (tall) ac(a0 + 0.01, cz + (doorZ0 ? 1 : -1) * Math.max(0.2, Dd / 2 - 0.6), PI / 2, 2.3);
+    return VIEW;
+  }
+
+  /* Deraza pardalari (tyul + parda) */
+  function addCurtains(M, grp, wins, H, s) {
+    var th = WP_THEMES[s.oboyTheme] || WP_THEMES.krem;
+    var cm = cmat(M, th.curtain, 1, { side: THREE.DoubleSide });
+    wins.forEach(function (w) {
+      if (w.h < 1.0) return;
+      var top = Math.min(H - 0.12, w.y + w.h / 2 + 0.28), bot = 0.08, ch = top - bot, cy = (top + bot) / 2;
+      var off = w.face + w.in * 0.1;
+      var pw = Math.max(0.3, w.w * 0.32);
+      function pane(along, depth, mat, y, hgt, len) {
+        var m = w.axis === 'x' ? box(len, hgt, depth, mat, along, y, off, { cast: false }) : box(depth, hgt, len, mat, off, y, along, { cast: false });
+        grp.add(m); return m;
+      }
+      var c0 = w.axis === 'x' ? w.x : w.z;
+      pane(c0, 0.01, M.tulle, cy, ch, w.w + 0.2);
+      pane(c0 - w.w / 2 - 0.12 + pw / 2 - 0.05, 0.05, cm, cy, ch, pw);
+      pane(c0 + w.w / 2 + 0.12 - pw / 2 + 0.05, 0.05, cm, cy, ch, pw);
+      var rod = w.axis === 'x' ? box(w.w + 0.7, 0.03, 0.03, M.gold, c0, top + 0.03, off, { cast: false }) : box(0.03, 0.03, w.w + 0.7, M.gold, off, top + 0.03, c0, { cast: false });
+      grp.add(rod);
+    });
   }
 
   function buildHouse(M, h, s) {
@@ -1286,12 +1763,24 @@
       var shell = new THREE.Group(); shell.name = 'shell';
       var interior = new THREE.Group(); interior.name = 'interior'; interior.visible = false;
       var labels = new THREE.Group(); labels.name = 'roomLabels'; labels.visible = false;
+      var ceil = new THREE.Group(); ceil.name = 'ceiling'; ceil.visible = false;
       var flData = h.rooms.floors[fi];
+      var wins = [];
+      var regWin = function (axis, x, y, z, ww, wh) {
+        var inn = axis === 'x' ? (z < 0 ? 1 : -1) : (x < 0 ? 1 : -1);
+        wins.push({ axis: axis, x: x, y: y, z: z, w: ww, h: wh, in: inn, face: (axis === 'x' ? z : x) + inn * t / 2 });
+      };
 
       // Tashqi eshik bo'shlig'i (Dahliz, hovli tomonda) yoki terrasa eshigi
       var yardGaps = [];
       flData.rooms.forEach(function (r) {
         if (r.entry || r.door || (fi === 1 && r.terrace)) yardGaps.push({ c: (r.x0 + r.x1) / 2, w: 1.1 });
+      });
+      // ichki pardoz uchun barcha eshik bo'shliqlari
+      var doorList = yardGaps.map(function (g) { return { h: true, at: -d / 2 + t / 2, c: g.c, w: g.w }; });
+      flData.walls.forEach(function (wl) {
+        var hz = Math.abs(wl.z1 - wl.z0) < 1e-6;
+        (wl.gaps || []).forEach(function (g) { doorList.push({ h: hz, at: hz ? wl.z0 : wl.x0, c: g.c, w: g.w }); });
       });
       // Tashqi devorlar
       wallSegments(shell, -w / 2, d / 2 - t / 2, w / 2, d / 2 - t / 2, H, t, 0, M.facade, []);
@@ -1304,6 +1793,7 @@
         var dz = -d / 2 - A / 2 + t / 2;
         wallSegments(shell, q.wallX, -d / 2 - A + t, q.wallX, -d / 2 + t, H, t, 0, M.facade, A > 1.6 ? [{ c: dz, w: 1.0 }] : []);
         if (A > 1.6) {
+          doorList.push({ h: false, at: q.wallX, c: dz, w: 1.0 });
           var wd = doorMesh(M, 0.95, 2.1, t, 'z', M.wood);
           wd.position.set(q.wallX, 1.05, dz);
           shell.add(wd);
@@ -1313,6 +1803,7 @@
           var wv3 = windowMesh(M, Math.min(1.2, ww * 0.26), 1.5, t, 'x');
           wv3.position.set(q.ox0 + ww * fx, 1.65, -d / 2 - A + t / 2);
           shell.add(wv3);
+          regWin('x', q.ox0 + ww * fx, 1.65, -d / 2 - A + t / 2, Math.min(1.2, ww * 0.26), 1.5);
         });
       });
 
@@ -1329,6 +1820,7 @@
             var wv2 = windowMesh(M, Math.min(1.0, rw2 * 0.26), 1.5, t, 'x');
             wv2.position.set(r.x0 + rw2 * fx, 1.65, -d / 2 + t / 2);
             shell.add(wv2);
+            regWin('x', r.x0 + rw2 * fx, 1.65, -d / 2 + t / 2, Math.min(1.0, rw2 * 0.26), 1.5);
           });
           return;
         }
@@ -1341,6 +1833,7 @@
             var wv = windowMesh(M, 1.2, 1.5, t, 'x');
             wv.position.set((r.x0 + r.x1) / 2 + Math.min(1.4, (r.x1 - r.x0) / 2 - 0.7), 1.65, -d / 2 + t / 2);
             shell.add(wv);
+            regWin('x', wv.position.x, 1.65, -d / 2 + t / 2, 1.2, 1.5);
           }
         }
         if (!r.win || r.entry || (fi === 1 && r.terrace)) return;
@@ -1354,6 +1847,7 @@
           var wm = windowMesh(M, wW, wH, t, 'x');
           wm.position.set(cx, wy, zw);
           shell.add(wm);
+          regWin('x', cx, wy, zw, wW, wH);
         }
       });
       // Yon devorlardagi derazalar (chetki xonalar uchun)
@@ -1364,7 +1858,9 @@
         if (!edge || edge.small || edge.stairs) return;
         wm.position.set(sx * (w / 2 - t / 2), 1.65, (edge.z0 + edge.z1) / 2);
         shell.add(wm);
+        regWin('z', sx * (w / 2 - t / 2), 1.65, (edge.z0 + edge.z1) / 2, 1.2, 1.5);
       });
+      addCurtains(M, interior, wins, H, s);
 
       // Ichki devorlar (Planirovka rejimida ko'rinadi)
       flData.walls.forEach(function (wl) {
@@ -1383,9 +1879,12 @@
         });
       });
       // Pol va xona yorliqlari
-      flData.rooms.forEach(function (r) {
+      var views = [];
+      flData.rooms.forEach(function (r, ri) {
         var fm = /Sanuzel|Qozonxona|Oshxona/.test(r.name) ? M.floorWet : M.floor;
-        furnishRoom(M, interior, r, h.rooms.inner);
+        views[ri] = furnishRoom(M, interior, r, h.rooms.inner, H, s);
+        finishRoom(M, interior, r, h.rooms.inner, H, roomWallMat(M, s, r.name), doorList);
+        ceilingRoom(M, ceil, r, h.rooms.inner, H, s);
         var fl = box(r.x1 - r.x0, 0.04, r.z1 - r.z0, fm, (r.x0 + r.x1) / 2, 0.02, (r.z0 + r.z1) / 2, { cast: false });
         interior.add(fl);
         if (r.stairs) {
@@ -1400,8 +1899,8 @@
         labels.add(lb);
       });
 
-      fg.add(shell, interior, labels);
-      fg.userData = { shell: shell, interior: interior, labels: labels };
+      fg.add(shell, interior, labels, ceil);
+      fg.userData = { shell: shell, interior: interior, labels: labels, ceil: ceil, views: views };
       root.add(fg);
       floorsGroup.push(fg);
 
@@ -2085,7 +2584,19 @@
     if (on && sel < nF) ud.roof.visible = t < 0.3; else ud.roof.visible = true;
   }
 
+  /* Ichki 360° rejimi: tanlangan qavat ichi + shift ko'rinadi (floor=0 — o'chirish) */
+  function applyWalkMode(root, floor) {
+    var house = root.userData.refs && root.userData.refs.house;
+    if (!house) return;
+    house.userData.floors.forEach(function (fg, i) {
+      var on = !!floor && (i + 1) === floor;
+      if (floor) { fg.visible = true; fg.userData.interior.visible = on; fg.userData.labels.visible = false; if (fg.userData.slab) fg.userData.slab.visible = true; }
+      fg.userData.ceil.visible = on;
+    });
+  }
+
   window.HovliModels = {
+    applyWalkMode: applyWalkMode,
     FACADES: FACADES,
     ROOFS: ROOFS,
     GATES: GATES,

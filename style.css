@@ -590,3 +590,20 @@ a.btn-primary { display: block; text-decoration: none; }
 .album-preview { display: flex; flex-direction: column; gap: 10px; }
 .album-preview .sheet { border: 1px solid #d9e2df; border-radius: 8px; overflow: hidden; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
 .album-preview .sheet svg { display: block; width: 100%; height: auto; }
+
+/* ===== Uy ichi 360° ===== */
+.tools-col { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.tool-btn-walk { background: #c2562f; color: #fff; }
+.tool-btn-walk.active { background: var(--brand-900); }
+.viewer.walking .scene-tools, .viewer.walking #sceneHint { display: none; }
+.walk-bar { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 4; background: rgba(255, 255, 255, 0.93); backdrop-filter: blur(6px); border-radius: 14px; padding: 7px 8px 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); }
+.walk-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.walk-title { font-size: 12px; font-weight: 800; color: var(--brand-900); white-space: nowrap; }
+.walk-swatches { display: flex; gap: 6px; margin-left: auto; }
+.walk-swatches button { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(0, 0, 0, 0.12); }
+.walk-swatches button.active { border-color: var(--brand-600); box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--brand-600); }
+.walk-exit { border: 0; background: var(--brand-600); color: #fff; font-weight: 800; font-size: 12px; padding: 6px 10px; border-radius: 9px; white-space: nowrap; }
+.walk-rooms { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.walk-rooms::-webkit-scrollbar { display: none; }
+.walk-chip { flex: 0 0 auto; border: 1.5px solid #d7e3de; background: #fff; color: var(--brand-900); font-weight: 700; font-size: 12px; padding: 6px 10px; border-radius: 999px; white-space: nowrap; }
+.walk-chip.active { background: var(--brand-600); border-color: var(--brand-600); color: #fff; }

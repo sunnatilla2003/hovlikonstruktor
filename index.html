@@ -69,9 +69,14 @@
 
     <!-- Sahna tugmalari -->
     <div class="scene-tools">
-      <button id="btnPlan" class="tool-btn tool-btn-main" type="button">
-        <span>👁</span><span>Ichki xonalar (Planirovka)</span>
-      </button>
+      <div class="tools-col">
+        <button id="btnWalk" class="tool-btn tool-btn-walk" type="button">
+          <span>🛋</span><span>Uy ichiga kirish · 360°</span>
+        </button>
+        <button id="btnPlan" class="tool-btn tool-btn-main" type="button">
+          <span>👁</span><span>Ichki xonalar (Planirovka)</span>
+        </button>
+      </div>
       <div class="flex gap-2">
         <button id="btnLabels" class="tool-btn" type="button" title="Nomlarni yoqish/o‘chirish">🏷</button>
         <button id="btnTop" class="tool-btn" type="button" title="Yuqoridan ko‘rish">⬇️</button>
@@ -93,6 +98,19 @@
       <button type="button" data-floor="2">2-qavat</button>
     </div>
 
+    <div id="walkBar" class="walk-bar hidden">
+      <div class="walk-top">
+        <span class="walk-title">🏠 Uy ichi · 360°</span>
+        <div class="walk-swatches" title="Oboy rangi">
+          <button type="button" data-oboy="krem" style="background:#e9dcc0" aria-label="Krem"></button>
+          <button type="button" data-oboy="havorang" style="background:#cfdfe8" aria-label="Havorang"></button>
+          <button type="button" data-oboy="yashil" style="background:#d6e2c6" aria-label="Yashil"></button>
+          <button type="button" data-oboy="pushti" style="background:#efd8d3" aria-label="Pushti"></button>
+        </div>
+        <button type="button" id="walkExit" class="walk-exit">✕ Chiqish</button>
+      </div>
+      <div id="walkRooms" class="walk-rooms"></div>
+    </div>
     <div class="scene-hint" id="sceneHint">☝️ Aylantirish · ✌️ Yaqinlashtirish</div>
   </section>
 
@@ -388,6 +406,13 @@
         <div class="seg mt-1" id="interiorSeg">
           <button type="button" data-interior="oboy">Oboy (gulqog‘oz)</button>
           <button type="button" data-interior="boyoq">Bo‘yoq</button>
+        </div>
+        <span class="sub-label" style="display:block;margin-top:10px">Oboy / bo‘yoq rangi (uy ichi 3D):</span>
+        <div class="walk-swatches mt-1">
+          <button type="button" data-oboy="krem" style="background:#e9dcc0" aria-label="Krem"></button>
+          <button type="button" data-oboy="havorang" style="background:#cfdfe8" aria-label="Havorang"></button>
+          <button type="button" data-oboy="yashil" style="background:#d6e2c6" aria-label="Yashil"></button>
+          <button type="button" data-oboy="pushti" style="background:#efd8d3" aria-label="Pushti"></button>
         </div>
       </div>
       <div class="card">
