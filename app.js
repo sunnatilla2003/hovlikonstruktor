@@ -218,9 +218,9 @@
       var raw = localStorage.getItem(STORAGE_KEY);
       if (raw) deepMerge(s, JSON.parse(raw));
     } catch (e) { /* localStorage mavjud emas */ }
-    // URL hash orqali kelgan holat (brauzerda PDF yuklash uchun)
+    // URL (?s=... yoki #s=...) orqali kelgan holat: admin mijoz loyihasini ochadi yoki brauzerda PDF
     try {
-      var h = location.hash.replace(/^#/, '');
+      var h = [location.search.replace(/^\?/, ''), location.hash.replace(/^#/, '')].filter(Boolean).join('&');
       if (h) {
         var params = {};
         h.split('&').forEach(function (p) {
@@ -239,6 +239,18 @@
   var saveState = debounce(function () {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* e'tiborsiz */ }
   }, 300);
+  /* Buyurtma bilan yuboriladigan ixcham holat (narxlarsiz) — admin shu loyihani ochadi */
+  function encodeCompactState() {
+    var sub = {
+      width: state.width, depth: state.depth, buildings: state.buildings, houseType: state.houseType,
+      bedrooms: state.bedrooms, sizeClass: state.sizeClass, kabinet: state.kabinet, garderob: state.garderob,
+      milliyRooms: state.houseType === 'milliy' ? state.milliyRooms : undefined, foundation: state.foundation,
+      barnMaterial: state.barnMaterial, fenceMaterial: state.fenceMaterial, facade: state.facade, roof: state.roof,
+      wallHeight: state.wallHeight, wallMat: state.wallMat, ceiling: state.ceiling, interior: state.interior,
+      gateType: state.gateType, categories: state.categories, projectId: state.projectId
+    };
+    return btoa(unescape(encodeURIComponent(JSON.stringify(sub)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
   function encodeStateForUrl() {
     var sub = {
       width: state.width, depth: state.depth, buildings: state.buildings, houseType: state.houseType,
@@ -1417,6 +1429,7 @@
       extra_total: calc.extra,
       total: calc.grand,
       project: projectLabel(),
+      st: encodeCompactState(),
       house_area: layout.items.house ? layout.items.house.area : 0,
       bedrooms: state.buildings.house ? (state.houseType === 'milliy' ? 0 : state.bedrooms) : 0,
       categories: calc.categories.filter(function (c) { return c.enabled; }).map(function (c) { return [c.name, c.total]; }),
@@ -1450,6 +1463,7 @@
       data = JSON.stringify(payload);
     }
     if (utf8Len(data) > 4000) { delete payload.materials; data = JSON.stringify(payload); }
+    if (utf8Len(data) > 4000) { delete payload.st; data = JSON.stringify(payload); }
 
     var launchedFromKeyboard = inTelegram && !(tg.initDataUnsafe && tg.initDataUnsafe.query_id);
     if (inTelegram && launchedFromKeyboard && typeof tg.sendData === 'function') {
@@ -1725,9 +1739,13 @@
       setTimeout(function () { $('loader').classList.add('done'); }, 250);
       setTimeout(renderThumbnails, 700);
     }
+    if (/[?&]s=/.test(location.search) && !autoPdf) {
+      try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* */ }
+      toast('📂 Mijoz loyihasi ochildi', 2600);
+    }
     if (autoPdf) {
       setTimeout(function () {
-        try { history.replaceState(null, '', location.href.split('#')[0]); } catch (e) { /* */ }
+        try { history.replaceState(null, '', location.pathname); } catch (e) { /* */ }
         generatePDF();
       }, 1200);
     }
@@ -1741,6 +1759,7 @@
     getState: function () { return clone(state); },
     getLayout: function () { return layout; },
     getCalc: function () { return calc; },
-    setPlanMode: function (on) { setPlanMode(on); }
+    setPlanMode: function (on) { setPlanMode(on); },
+    payload: function () { return buildPayload('Test', '+998900000000', ''); }
   };
 })();
