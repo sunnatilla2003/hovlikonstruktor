@@ -102,7 +102,8 @@
 
   <!-- ============ TABLAR ============ -->
   <nav class="tabs" id="tabs">
-    <button type="button" data-tab="yer" class="tab active">📐<span>Yer</span></button>
+    <button type="button" data-tab="loyihalar" class="tab active">🏘<span>Loyihalar</span></button>
+    <button type="button" data-tab="yer" class="tab">📐<span>Yer</span></button>
     <button type="button" data-tab="binolar" class="tab">🏗<span>Binolar</span></button>
     <button type="button" data-tab="dizayn" class="tab">🎨<span>Dizayn</span></button>
     <button type="button" data-tab="smeta" class="tab">💰<span>Smeta</span></button>
@@ -112,7 +113,24 @@
   <main class="px-3 pb-36">
 
     <!-- ===== 1. YER ===== -->
-    <section data-pane="yer" class="pane active space-y-3">
+    <section data-pane="loyihalar" class="pane active space-y-3">
+      <div class="card">
+        <h2 class="section-title">🏘 Tayyor uy-joy loyihalari katalogi</h2>
+        <p class="section-sub">Loyihani tanlang — 3D ko‘rinish, planirovka va to‘liq smeta darhol chiqadi. Keyin uni o‘z yeringiz (sotix) va xohishingizga moslab o‘zgartirasiz.</p>
+        <div id="catalog" class="catalog mt-3"></div>
+      </div>
+      <div class="card">
+        <h2 class="section-title">✍️ O‘z loyihangizni yarating</h2>
+        <p class="section-sub">Yer o‘lchamingizni kiriting, xonalar soni va binolarni tanlang — dastur uy planirovkasini yeringizga moslab avtomatik chizadi.</p>
+        <div class="grid grid-cols-2 gap-2 mt-3">
+          <button type="button" class="btn-secondary" data-goto="yer">📐 Yer o‘lchami</button>
+          <button type="button" class="btn-secondary" data-goto="binolar">🏠 Xonalar va binolar</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 1. YER ===== -->
+    <section data-pane="yer" class="pane space-y-3">
       <div class="card">
         <h2 class="section-title">📏 Yer maydoni (sotix)</h2>
         <p class="section-sub">1 sotix = 100 m². Tayyor variantni tanlang yoki o‘zingiz kiriting.</p>
@@ -188,9 +206,45 @@
           </div>
           <div class="sub-options" id="houseOptions">
             <div class="seg" id="houseTypeSeg">
-              <button type="button" data-house="1floor">1 qavatli (4–5 xona)</button>
-              <button type="button" data-house="2floor">2 qavatli zamonaviy</button>
+              <button type="button" data-house="milliy">Milliy (bir qator, ayvonli)</button>
+              <button type="button" data-house="1floor">1 qavatli</button>
+              <button type="button" data-house="2floor">2 qavatli (kotej)</button>
             </div>
+            <div id="milliyOptions" class="hidden">
+              <p class="text-[12px] text-slate-600 mt-2">Xonalar yonma-yon, har biri ayvonga ochiladi. O‘lchamlar — sof (devorlarsiz), metrda: <b>eni × chuqurligi</b>. Kichikroq xonalar orqasida sanuzel va kladovka avtomatik chiqadi.</p>
+              <div id="roomEditor" class="room-editor mt-2"></div>
+              <button type="button" id="addRoom" class="btn-ghost text-xs mt-2">＋ Xona qo‘shish</button>
+            </div>
+            <div id="genOptions">
+            <div class="opt-row">
+              <span class="sub-label">Yotoqxonalar soni:</span>
+              <div class="mini-stepper">
+                <button type="button" data-bed="-1" aria-label="Kamaytirish">−</button>
+                <b id="bedroomsVal">3</b>
+                <button type="button" data-bed="1" aria-label="Ko‘paytirish">+</button>
+              </div>
+            </div>
+            <span class="sub-label">Xonalar o‘lchami:</span>
+            <div class="seg" id="sizeSeg">
+              <button type="button" data-size="compact">Ixcham</button>
+              <button type="button" data-size="standard">Standart</button>
+              <button type="button" data-size="spacious">Keng</button>
+            </div>
+            <div class="chk-row">
+              <label class="chk"><input type="checkbox" data-hopt="kabinet"><span>📚 Kabinet</span></label>
+              <label class="chk"><input type="checkbox" data-hopt="garderob"><span>👔 Garderob</span></label>
+            </div>
+            </div>
+            <span class="sub-label" style="display:block;margin-top:10px">Poydevor (fundament):</span>
+            <div class="grid grid-cols-2 gap-2 mt-1">
+              <label class="field-label">Balandligi, m<input id="fndH" type="number" inputmode="decimal" min="0.4" max="2.5" step="0.1" class="input"></label>
+              <label class="field-label">Eni, m<input id="fndW" type="number" inputmode="decimal" min="0.3" max="1.2" step="0.05" class="input"></label>
+            </div>
+            <div class="seg mt-2" id="fndSeg">
+              <button type="button" data-fnd="beton">Beton (armaturali)</button>
+              <button type="button" data-fnd="gisht">Pishgan g‘isht</button>
+            </div>
+            <p id="houseAreaInfo" class="text-[12px] text-slate-600 font-semibold"></p>
           </div>
 
           <div class="toggle-card" data-card="kitchen">
@@ -244,6 +298,24 @@
             </div>
             <label class="switch"><input type="checkbox" data-b="garden"><span></span></label>
           </div>
+
+          <div class="toggle-card" data-card="pool">
+            <div class="toggle-icon">🏊</div>
+            <div class="flex-1 min-w-0">
+              <div class="toggle-title">Basseyn</div>
+              <div class="toggle-desc">Hovli bog‘ qismida, bruschatka bilan o‘ralgan</div>
+            </div>
+            <label class="switch"><input type="checkbox" data-b="pool"><span></span></label>
+          </div>
+
+          <div class="toggle-card" data-card="besedka">
+            <div class="toggle-icon">⛱</div>
+            <div class="flex-1 min-w-0">
+              <div class="toggle-title">Shiypon (besedka)</div>
+              <div class="toggle-desc">Dam olish va mehmon kutish uchun yopiq-ochiq shiypon</div>
+            </div>
+            <label class="switch"><input type="checkbox" data-b="besedka"><span></span></label>
+          </div>
         </div>
       </div>
 
@@ -275,15 +347,51 @@
           <button type="button" class="swatch" data-facade="yellow"><i class="sw sw-yellow"></i>Sariq g‘isht</button>
           <button type="button" class="swatch" data-facade="travertine"><i class="sw sw-trav"></i>Oq travertin</button>
           <button type="button" class="swatch" data-facade="beige"><i class="sw sw-beige"></i>Bej suvoq</button>
+          <button type="button" class="swatch" data-facade="orange"><i class="sw sw-orange"></i>Och qizil g‘isht</button>
+          <button type="button" class="swatch" data-facade="brown"><i class="sw sw-brown"></i>Jigarrang g‘isht</button>
+          <button type="button" class="swatch" data-facade="white"><i class="sw sw-white"></i>Oq (silikat) g‘isht</button>
+          <button type="button" class="swatch" data-facade="loy"><i class="sw sw-loy"></i>Somonli loy suvoq</button>
         </div>
       </div>
       <div class="card">
-        <h2 class="section-title">🏠 Tom (krovlya) rangi</h2>
+        <h2 class="section-title">🧱 Uy devori nimadan quriladi?</h2>
+        <div class="seg mt-3" id="wallMatSeg">
+          <button type="button" data-wallmat="pishgan">Pishgan g‘isht</button>
+          <button type="button" data-wallmat="loy">Loy (xom) g‘isht</button>
+          <button type="button" data-wallmat="blok">Shlakoblok</button>
+        </div>
+        <p class="section-sub mt-2" id="wallMatNote">Loy g‘isht — eng hamyonbop va issiqni yaxshi saqlaydi; tashqarisi pishgan g‘isht fasad yoki loy suvoq bilan qoplanadi. Zilzilabardoshlik uchun sinch (yog‘och karkas) va beton belbog‘ shart.</p>
+      </div>
+      <div class="card">
+        <h2 class="section-title">🪵 Shift va ichki pardoz</h2>
+        <span class="sub-label">Shift:</span>
+        <div class="seg mt-1" id="ceilSeg">
+          <button type="button" data-ceil="stropil">O‘zbekcha (stropil + vasa)</button>
+          <button type="button" data-ceil="gips">Natyajnoy / gipsokarton</button>
+        </div>
+        <span class="sub-label" style="display:block;margin-top:10px">Ichki devorlar:</span>
+        <div class="seg mt-1" id="interiorSeg">
+          <button type="button" data-interior="oboy">Oboy (gulqog‘oz)</button>
+          <button type="button" data-interior="boyoq">Bo‘yoq</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2 class="section-title">🚪 Darvoza turi</h2>
+        <div class="seg mt-3" id="gateSeg">
+          <button type="button" data-gatetype="metall">Naqshli metall</button>
+          <button type="button" data-gatetype="yogoch">O‘ymakor yog‘och</button>
+          <button type="button" data-gatetype="kovka">Temir kovka</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2 class="section-title">🏠 Tom: metallocherepitsa yoki shifer</h2>
         <div class="grid grid-cols-2 gap-2 mt-3" id="roofSwatches">
           <button type="button" class="swatch" data-roof="bordo"><i class="sw" style="background:#7a1f22"></i>To‘q qizil (bordo)</button>
           <button type="button" class="swatch" data-roof="green"><i class="sw" style="background:#2f6b3a"></i>Yashil</button>
           <button type="button" class="swatch" data-roof="blue"><i class="sw" style="background:#1f3e73"></i>To‘q ko‘k</button>
           <button type="button" class="swatch" data-roof="brown"><i class="sw" style="background:#5b3a24"></i>Jigarrang</button>
+          <button type="button" class="swatch" data-roof="shifer_kok"><i class="sw sw-shifer" style="background-color:#8aa3b8"></i>Ko‘k shifer</button>
+          <button type="button" class="swatch" data-roof="shifer_kul"><i class="sw sw-shifer" style="background-color:#a3a6a3"></i>Kulrang shifer</button>
         </div>
       </div>
       <div class="card">
@@ -300,23 +408,36 @@
     <!-- ===== 4. SMETA ===== -->
     <section data-pane="smeta" class="pane space-y-3">
       <div class="total-card">
-        <p class="text-xs uppercase tracking-wider text-brand-100/90 font-bold">“Qora suvoqqacha” (Korobka) — umumiy xarajat</p>
+        <p class="text-xs uppercase tracking-wider text-brand-100/90 font-bold" id="grandLabel">Umumiy qurilish xarajati</p>
         <p id="grandTotal" class="text-3xl font-extrabold text-white mt-1">0 so‘m</p>
-        <div class="grid grid-cols-3 gap-2 mt-3 text-[11px]">
-          <div class="total-mini"><span>Materiallar</span><b id="matTotal">0</b></div>
-          <div class="total-mini"><span>Ish haqi</span><b id="laborTotal">0</b></div>
-          <div class="total-mini"><span>Kutilmagan</span><b id="extraTotal">0</b></div>
-        </div>
-        <p class="text-[11px] text-brand-100/80 mt-3">* Taxminiy hisob. Hududingizdagi bozor narxlarini pastda o‘zgartiring.</p>
+        <p id="perM2" class="text-[12px] text-brand-100/90 font-semibold mt-1"></p>
+        <div id="catMinis" class="grid grid-cols-2 gap-2 mt-3 text-[11px]"></div>
+        <p class="text-[11px] text-brand-100/80 mt-3">* Taxminiy hisob. Narxlarni pastda hududingiz bozoriga moslab o‘zgartiring.</p>
       </div>
 
       <div class="card">
-        <h2 class="section-title">🏘 Binolar bo‘yicha alohida hisob</h2>
+        <h2 class="section-title">✅ Smetaga nimalar kirsin?</h2>
+        <p class="section-sub">Mijoz faqat korobkani yoki kalit topshirishgacha bo‘lgan to‘liq qurilishni so‘rashi mumkin.</p>
+        <div id="catToggles" class="cat-toggles mt-3">
+          <label class="chk"><input type="checkbox" data-cat="korobka"><span>🧱 Korobka</span></label>
+          <label class="chk"><input type="checkbox" data-cat="finish"><span>🎨 Pardozlash</span></label>
+          <label class="chk"><input type="checkbox" data-cat="comm"><span>🔌 Kommunikatsiya</span></label>
+          <label class="chk"><input type="checkbox" data-cat="yard"><span>🌳 Hovli obodonlashtirish</span></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="section-title">📋 Bo‘limlar bo‘yicha smeta</h2>
+        <div id="catList" class="mt-3 space-y-2"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="section-title">🏘 Korobka: binolar bo‘yicha materiallar</h2>
         <div id="perBuilding" class="mt-3 space-y-2"></div>
       </div>
 
       <div class="card">
-        <h2 class="section-title">📦 Umumiy materiallar jadvali</h2>
+        <h2 class="section-title">📦 Umumiy qurilish materiallari</h2>
         <div class="overflow-x-auto mt-3">
           <table class="mat-table" id="matTable">
             <thead><tr><th>Material</th><th>Miqdor</th><th>Narx</th><th>Summa</th></tr></thead>
@@ -328,11 +449,10 @@
 
       <div class="card">
         <div class="flex items-center justify-between">
-          <h2 class="section-title">✏️ Bozor narxlari (so‘m)</h2>
+          <h2 class="section-title">✏️ Narxlar (so‘m)</h2>
           <button id="resetPrices" type="button" class="btn-ghost text-xs">↺ Standart</button>
         </div>
         <p class="section-sub">Narxni o‘zgartirsangiz, smeta darhol qayta hisoblanadi va saqlanadi.</p>
-        <div id="priceEditor" class="mt-3 space-y-2"></div>
         <div class="grid grid-cols-2 gap-3 mt-3">
           <div>
             <label class="field-label" for="laborPct">Ish haqi (ustalar), %</label>
@@ -343,6 +463,7 @@
             <input id="extraPct" type="number" inputmode="decimal" min="0" max="100" step="1" class="input">
           </div>
         </div>
+        <div id="priceEditor" class="mt-3 space-y-2"></div>
       </div>
 
       <button id="btnPdf2" type="button" class="btn-secondary w-full">📄 Chizma va Smetani PDF yuklab olish</button>
@@ -411,7 +532,7 @@
       <span class="flex flex-col leading-tight"><small>Bog‘lanish</small><b>70-018-80-20</b></span>
     </a>
     <div class="bb-total">
-      <small>Korobka jami</small>
+      <small>Smeta jami</small>
       <b id="bbTotal">0 so‘m</b>
     </div>
     <button type="button" class="bb-order" id="bbOrder">📝 Buyurtma</button>

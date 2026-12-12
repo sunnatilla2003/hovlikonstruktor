@@ -24,23 +24,58 @@
   /* Materiallar ro'yxati va standart bozor narxlari (so'm) */
   var MATERIALS = [
     { key: 'gisht', name: 'Pishgan g‘isht (250×120×65)', unit: 'dona', price: 1300 },
+    { key: 'loy_gisht', name: 'Xom (loy) g‘isht (300×150×80)', unit: 'dona', price: 650 },
     { key: 'blok', name: 'Shlakoblok (390×190×188)', unit: 'dona', price: 4500 },
     { key: 'sement', name: 'Sement M400 (50 kg qop)', unit: 'qop', price: 60000 },
     { key: 'qum', name: 'Qum', unit: 'm³', price: 170000 },
     { key: 'shagal', name: 'Shag‘al', unit: 'm³', price: 190000 },
     { key: 'armatura', name: 'Armatura Ø12 mm', unit: 'metr', price: 8500 },
     { key: 'tom', name: 'Tom yopish (Profnastil / Metallocherepitsa)', unit: 'm²', price: 95000 },
+    { key: 'shifer', name: 'Shifer (to‘lqinli, 1750×1130)', unit: 'm²', price: 48000 },
     { key: 'yogoch', name: 'Yog‘och / Taxta (stropila, to‘sin)', unit: 'm³', price: 4500000 },
     { key: 'deraza', name: 'Deraza (plastik, 1.3×1.5)', unit: 'dona', price: 1800000 },
     { key: 'eshik', name: 'Eshik', unit: 'dona', price: 1500000 },
     { key: 'metall', name: 'Metall profil / truba (naves, ishkom)', unit: 'metr', price: 45000 },
-    { key: 'darvoza', name: 'Darvoza + kalitka (metall)', unit: 'komplekt', price: 7000000 },
+    { key: 'darvoza', name: 'Darvoza + kalitka (naqshli metall)', unit: 'komplekt', price: 7000000 },
+    { key: 'darvoza_yogoch', name: 'Darvoza + kalitka (o‘ymakor yog‘och)', unit: 'komplekt', price: 18000000 },
+    { key: 'darvoza_kovka', name: 'Darvoza + kalitka (temir kovka)', unit: 'komplekt', price: 12000000 },
     { key: 'tandir', name: 'Tandir (tayyor, o‘rnatish bilan)', unit: 'dona', price: 1200000 },
     { key: 'kochat', name: 'Ko‘chat (uzum, mevali daraxt)', unit: 'dona', price: 60000 }
   ];
 
+  /* Pardozlash, kommunikatsiya va hovli ishlari (material + ish, so'm) */
+  var SERVICES = [
+    { key: 'r_suvoq', cat: 'finish', name: 'Ichki suvoq (devor va shift)', unit: 'm\u00b2', price: 75000 },
+    { key: 'r_boyoq', cat: 'finish', name: 'Shpaklyovka + bo\u2018yoq', unit: 'm\u00b2', price: 65000 },
+    { key: 'r_kafel', cat: 'finish', name: 'Kafel (sanuzel, oshxona fartugi)', unit: 'm\u00b2', price: 230000 },
+    { key: 'r_pol', cat: 'finish', name: 'Pol: styajka + laminat/parket', unit: 'm\u00b2', price: 190000 },
+    { key: 'r_shift', cat: 'finish', name: 'Shift (natyajnoy / gipsokarton)', unit: 'm\u00b2', price: 120000 },
+    { key: 'r_shift_vasa', cat: 'finish', name: 'O‘zbekcha shift: yog‘och to‘sin (stropil) + vasa, laklangan', unit: 'm\u00b2', price: 165000 },
+    { key: 'r_oboy', cat: 'finish', name: 'Shpaklyovka + oboy (gulqog‘oz) yopishtirish', unit: 'm\u00b2', price: 72000 },
+    { key: 'r_fasad_gisht', cat: 'finish', name: 'Fasad: pardoz g\u2018isht bilan qoplash', unit: 'm\u00b2', price: 160000 },
+    { key: 'r_fasad_trav', cat: 'finish', name: 'Fasad: travertin bilan qoplash', unit: 'm\u00b2', price: 380000 },
+    { key: 'r_fasad_suvoq', cat: 'finish', name: 'Fasad: dekorativ suvoq', unit: 'm\u00b2', price: 130000 },
+    { key: 'r_fasad_loy', cat: 'finish', name: 'Fasad: somonli loy suvoq (an’anaviy)', unit: 'm\u00b2', price: 55000 },
+    { key: 'r_ayvon', cat: 'finish', name: 'Ayvon/terrasa pardozi (pol, shift, ustun)', unit: 'm\u00b2', price: 250000 },
+    { key: 'r_zina', cat: 'finish', name: 'Ichki zina pardozi (yog\u2018och/marmar)', unit: 'komplekt', price: 18000000 },
+    { key: 'r_elektr', cat: 'comm', name: 'Elektr montaj (kabel, rozetka, yoritish)', unit: 'm\u00b2', price: 95000 },
+    { key: 'r_suv', cat: 'comm', name: 'Suv va kanalizatsiya (har bir nuqta)', unit: 'nuqta', price: 4500000 },
+    { key: 'r_septik', cat: 'comm', name: 'Septik / kanalizatsiya chuquri', unit: 'komplekt', price: 9000000 },
+    { key: 'r_kotyol', cat: 'comm', name: 'Isitish qozoni (kotyol) + o\u2018rnatish', unit: 'komplekt', price: 12000000 },
+    { key: 'r_radiator', cat: 'comm', name: 'Isitish tizimi (radiator / issiq pol)', unit: 'm\u00b2', price: 120000 },
+    { key: 'r_gaz', cat: 'comm', name: 'Gaz ulanishi va ichki quvurlar', unit: 'komplekt', price: 7000000 },
+    { key: 'r_yolak', cat: 'yard', name: 'Yo\u2018lak va maydoncha (bruschatka)', unit: 'm\u00b2', price: 170000 },
+    { key: 'r_gazon', cat: 'yard', name: 'Maysazor (gazon)', unit: 'm\u00b2', price: 35000 },
+    { key: 'r_basseyn', cat: 'yard', name: 'Basseyn (beton, gidroizolyatsiya, filtr)', unit: 'm\u00b2', price: 4000000 },
+    { key: 'r_besedka', cat: 'yard', name: 'Shiypon (besedka) \u2014 tayyor', unit: 'komplekt', price: 28000000 },
+    { key: 'r_yoritish', cat: 'yard', name: 'Hovli yoritish (chiroq nuqtalari)', unit: 'nuqta', price: 450000 }
+  ];
+  var SERVICE_BY_KEY = {};
+  SERVICES.forEach(function (sv) { SERVICE_BY_KEY[sv.key] = sv; });
+
   var DEFAULT_PRICES = {};
   MATERIALS.forEach(function (m) { DEFAULT_PRICES[m.key] = m.price; });
+  SERVICES.forEach(function (sv) { DEFAULT_PRICES[sv.key] = sv.price; });
   var DEFAULT_PERCENTS = { labor: 30, extra: 5 };
 
   /* Me'yoriy koeffitsientlar */
@@ -72,6 +107,11 @@
     add(items, 'qum', mortar * N.sandPerMortarM3);
   }
   /* Shlakoblok terimi (190 mm devor maydoni, m²) */
+  /* Xom (loy) g'isht terimi: loy qorishmada, sementsiz */
+  function loyMasonry(items, volume) {
+    add(items, 'loy_gisht', volume * 225 * N.waste);
+    add(items, 'qum', volume * 0.05);
+  }
   function blockMasonry(items, area) {
     add(items, 'blok', area * N.blockPerM2 * N.waste);
     var mortar = area * 0.19 * N.mortarPerBlockM3;
@@ -90,10 +130,24 @@
     concrete(items, length * width * height);
     add(items, 'armatura', length * (rods || 4) * 1.25 * N.rebarWaste);
   }
+  function clampN(v, a, b, def) { v = Number(v); return isFinite(v) && v > 0 ? Math.max(a, Math.min(b, v)) : def; }
+  /* Uy poydevori: beton lenta yoki pishgan g'isht (beton yostiq ustida) */
+  function houseFoundation(items, length, width, height, mat) {
+    if (length <= 0) return;
+    if (mat === 'gisht') {
+      concrete(items, length * (width + 0.2) * 0.2);           // beton yostiq (podushka) 20 sm
+      add(items, 'armatura', length * 4 * N.rebarWaste);
+      brickMasonry(items, length * width * Math.max(0, height - 0.2));
+    } else {
+      stripFoundation(items, length, width, height, 4);
+    }
+  }
   /* Devor materiali bo'yicha terim */
   function wall(items, material, area, thickness) {
     if (area <= 0) return;
-    if (material === 'blok') {
+    if (material === 'loy') {
+      loyMasonry(items, area * thickness);
+    } else if (material === 'blok') {
       // 190 mm blok devor; qalinroq bo'lsa proporsional
       blockMasonry(items, area * Math.max(1, thickness / 0.19));
     } else {
@@ -119,8 +173,9 @@
       var openingsOuter = winCount * N.windowArea + extDoors * N.doorArea;
       var outerArea = perim * H - openingsOuter;
       var innerArea = fl.interiorLen * H - fl.doors * 1.9;
-      wall(items, 'gisht', outerArea, 0.38);
-      wall(items, 'gisht', innerArea, 0.25);
+      var wm = s.wallMat === 'loy' ? 'loy' : (s.wallMat === 'blok' ? 'blok' : 'gisht');
+      wall(items, wm, outerArea, wm === 'loy' ? 0.5 : 0.38);
+      wall(items, wm, innerArea, wm === 'loy' ? 0.3 : 0.25);
       add(items, 'deraza', winCount);
       add(items, 'eshik', fl.doors + extDoors);
       // seysmik belbog' (armopoyas)
@@ -135,8 +190,10 @@
     var hr = (h.d / 2) * Math.tan(25 * Math.PI / 180);
     wall(items, 'gisht', 2 * (h.d * hr / 2), 0.25);
     // Poydevor
-    stripFoundation(items, perim, 0.5, 1.2, 4);
-    stripFoundation(items, floorsInnerLen, 0.4, 1.0, 4);
+    var fnd = s.foundation || {};
+    var fW = clampN(fnd.w, 0.3, 1.2, 0.5), fH = clampN(fnd.h, 0.4, 2.5, 1.2);
+    houseFoundation(items, perim, fW, fH, fnd.mat);
+    houseFoundation(items, floorsInnerLen, Math.max(0.3, fW * 0.8), fH * 0.85, fnd.mat);
     // Pol tayyorlash (qum yostiq 0.1 m + beton 0.08 m)
     var floorArea = (h.w - 0.76) * (h.d - 0.76);
     add(items, 'qum', floorArea * 0.1);
@@ -259,7 +316,7 @@
     brickMasonry(items, nP * 0.4 * 0.4 * 2.4 * (mat === 'gisht' ? 0.4 : 1));
     stripFoundation(items, len, 0.4, 0.7, 4);
     concrete(items, len * 0.25 * 0.06); // devor qopqog'i
-    add(items, 'darvoza', 1);
+    add(items, s.gateType === 'yogoch' ? 'darvoza_yogoch' : (s.gateType === 'kovka' ? 'darvoza_kovka' : 'darvoza'), 1);
     return { items: items, info: { length: Math.round(len * 10) / 10 } };
   }
 
@@ -277,38 +334,108 @@
     }
   }
 
+  /* ------------------------------------------------------------------
+     Pardozlash, kommunikatsiya va hovli uchun miqdorlar
+  ------------------------------------------------------------------ */
+  function houseFinishQuantities(L, s) {
+    var q = { floor: 0, wall: 0, tile: 0, tileFloor: 0, wet: 0, facade: 0, houseFloor: 0, ayvon: 0, stairs: 0 };
+    var H = s.wallHeight;
+    var h = L.items.house;
+    if (h) {
+      h.rooms.floors.forEach(function (fl) {
+        fl.rooms.forEach(function (r) {
+          var a = r.netW * r.netD;
+          var per = 2 * (r.netW + r.netD);
+          var wallR = per * H;
+          q.floor += a;
+          q.houseFloor += a;
+          if (/Sanuzel/.test(r.name)) {
+            q.tile += a + per * 2.4; q.tileFloor += a; wallR -= per * 2.4; q.wet += 1;
+          } else if (/Oshxona/.test(r.name)) {
+            q.tile += 4; wallR -= 4; q.wet += 1;
+          }
+          if (r.stairs && fl.index === 0) q.stairs += 1;
+          q.wall += wallR;
+        });
+        q.wall -= (fl.windows + 2) * N.windowArea + fl.doors * 1.9 * 2;
+      });
+      var nF = h.floorsCount;
+      var perim = 2 * (h.w + h.d);
+      var hr = (h.d / 2) * Math.tan(25 * Math.PI / 180);
+      var winTotal = h.rooms.floors.reduce(function (t, fl) { return t + fl.windows + 2; }, 0);
+      q.facade += perim * (H * nF + 0.45 + (nF - 1) * 0.25) - winTotal * N.windowArea - N.doorArea + h.d * hr;
+      q.ayvon = h.w * h.ayvon;
+    }
+    var k = L.items.kitchen;
+    if (k) {
+      var cw = k.w * 0.55;
+      q.floor += cw * k.d * 0.85;
+      q.wall += 2 * (cw + k.d) * 2.6;
+      q.tile += 4; q.wet += 1;
+      q.facade += 2 * (k.w + k.d) * 2.8 * 0.7;
+    }
+    var bt = L.items.bath;
+    if (bt) {
+      var ba = (bt.w - 0.5) * (bt.d - 0.5), bp = 2 * (bt.w + bt.d - 1);
+      q.floor += ba; q.tile += ba + bp * 2.2; q.tileFloor += ba; q.wet += 1;
+      q.facade += 2 * (bt.w + bt.d) * 2.5;
+    }
+    q.wall = Math.max(0, q.wall);
+    return q;
+  }
+
+  function facadeKey(facade) {
+    if (facade === 'travertine') return 'r_fasad_trav';
+    if (facade === 'beige') return 'r_fasad_suvoq';
+    if (facade === 'loy') return 'r_fasad_loy';
+    return 'r_fasad_gisht';
+  }
+
+  function line(prices, key, qty, name, unit) {
+    var svc = SERVICE_BY_KEY[key];
+    var price = prices[key] !== undefined ? prices[key] : (svc ? svc.price : 0);
+    var qq = Math.ceil(qty * 10 - 1e-9) / 10;
+    if (!svc || (svc.unit !== 'm²' && svc.unit !== 'm')) qq = Math.ceil(qty - 1e-9);
+    return { key: key, name: name || (svc && svc.name), qty: qq, unit: unit || (svc && svc.unit), price: price, sum: Math.round(qq * price) };
+  }
+
   /**
-   * Asosiy hisob funksiyasi
-   * @returns {{buildings: Array, totals: Object, materialsCost: number, labor: number, extra: number, grand: number}}
+   * Asosiy hisob funksiyasi.
+   * Natija: korobka binolari, umumiy materiallar, 4 ta smeta bo'limi va jami summa.
    */
   function compute(L, s) {
     var prices = s.prices || DEFAULT_PRICES;
     var perc = s.percents || DEFAULT_PERCENTS;
-    var list = [];
+    var cats = s.categories || { korobka: true, finish: true, comm: true, yard: true };
+    var laborK = (Number(perc.labor) || 0) / 100, extraK = (Number(perc.extra) || 0) / 100;
     var it = L.items;
-    if (it.house) list.push({ key: 'house', name: 'Asosiy yashash uyi (' + (s.houseType === '2floor' ? '2 qavatli' : '1 qavatli') + ')', r: calcHouse(it.house, s) });
-    if (it.kitchen) list.push({ key: 'kitchen', name: 'Yozgi va qishki oshxona + Tandirxona', r: calcKitchen(it.kitchen) });
-    if (it.barn) list.push({ key: 'barn', name: 'Molxona / Qo‘yxona va Omborxona', r: calcBarn(it.barn) });
-    if (it.garage) list.push({ key: 'garage', name: 'Darvozaxona va Naves (mashina turargohi)', r: calcGarage(it.garage) });
-    if (it.bath) list.push({ key: 'bath', name: 'Tashqi sanuzel / Hammom', r: calcBath(it.bath) });
-    if (it.garden) list.push({ key: 'garden', name: 'Yashil bog‘ / Uzum ishkomi', r: calcGarden(it.garden) });
-    list.push({ key: 'fence', name: 'Hovli devori (zabor) + Darvoza', r: calcFence(L, s) });
 
+    var list = [];
+    if (it.house) list.push({ key: 'house', cat: 'korobka', name: 'Asosiy yashash uyi (' + (s.houseType === '2floor' ? '2 qavatli' : '1 qavatli') + ', ' + it.house.area + ' m²)', r: calcHouse(it.house, s) });
+    if (it.kitchen) list.push({ key: 'kitchen', cat: 'korobka', name: 'Yozgi va qishki oshxona + Tandirxona', r: calcKitchen(it.kitchen) });
+    if (it.barn) list.push({ key: 'barn', cat: 'korobka', name: 'Molxona / Qo‘yxona va Omborxona', r: calcBarn(it.barn) });
+    if (it.garage) list.push({ key: 'garage', cat: 'korobka', name: 'Darvozaxona va Naves (mashina turargohi)', r: calcGarage(it.garage) });
+    if (it.bath) list.push({ key: 'bath', cat: 'korobka', name: 'Tashqi sanuzel / Hammom', r: calcBath(it.bath) });
+    if (it.garden) list.push({ key: 'garden', cat: 'yard', name: 'Uzum ishkomi va ko‘chatlar', r: calcGarden(it.garden) });
+    list.push({ key: 'fence', cat: 'yard', name: 'Hovli devori (zabor) + Darvoza', r: calcFence(L, s) });
+
+    var shifer = /^shifer/.test(s.roof || '');
+    if (shifer) list.forEach(function (b) {
+      if (b.r.items.tom) { b.r.items.shifer = (b.r.items.shifer || 0) + b.r.items.tom * 1.12; delete b.r.items.tom; }
+    });
     var totalsRaw = {};
     var buildings = list.map(function (b) {
-      var items = {};
-      var cost = 0;
+      var items = {}, cost = 0;
       Object.keys(b.r.items).forEach(function (k) {
         var q = roundQty(k, b.r.items[k]);
         items[k] = q;
         totalsRaw[k] = (totalsRaw[k] || 0) + b.r.items[k];
         cost += q * (prices[k] || 0);
       });
-      return { key: b.key, name: b.name, items: items, cost: Math.round(cost), info: b.r.info };
+      return { key: b.key, cat: b.cat, name: b.name, items: items, cost: Math.round(cost), info: b.r.info };
     });
 
-    var totals = {};
-    var materialsCost = 0;
+    var totals = {}, materialsCost = 0;
     MATERIALS.forEach(function (m) {
       if (!totalsRaw[m.key]) return;
       var q = roundQty(m.key, totalsRaw[m.key]);
@@ -316,15 +443,89 @@
       materialsCost += q * (prices[m.key] || 0);
     });
     materialsCost = Math.round(materialsCost);
-    var labor = Math.round(materialsCost * (Number(perc.labor) || 0) / 100);
-    var extra = Math.round(materialsCost * (Number(perc.extra) || 0) / 100);
+
+    /* 1) KOROBKA */
+    var korBuild = buildings.filter(function (b) { return b.cat === 'korobka'; });
+    var korMat = korBuild.reduce(function (t, b) { return t + b.cost; }, 0);
+    var korItems = korBuild.map(function (b) {
+      return { key: b.key, name: b.name + ' — materiallar', qty: 1, unit: 'komplekt', price: b.cost, sum: b.cost };
+    });
+    var korLabor = Math.round(korMat * laborK), korExtra = Math.round(korMat * extraK);
+    korItems.push({ key: 'labor', name: 'Ish haqi (ustalar) — ' + (perc.labor || 0) + '%', qty: 1, unit: 'komplekt', price: korLabor, sum: korLabor });
+    korItems.push({ key: 'extra', name: 'Transport / kutilmagan xarajatlar — ' + (perc.extra || 0) + '%', qty: 1, unit: 'komplekt', price: korExtra, sum: korExtra });
+
+    /* 2) PARDOZLASH, 3) KOMMUNIKATSIYA */
+    var fq = houseFinishQuantities(L, s);
+    var finItems = [], comItems = [];
+    if (fq.floor > 0) {
+      var vasa = s.ceiling !== 'gips';
+      finItems.push(line(prices, 'r_suvoq', fq.wall + (vasa ? 0 : fq.floor)));
+      if (s.interior === 'oboy') {
+        finItems.push(line(prices, 'r_oboy', fq.wall));
+        if (!vasa) finItems.push(line(prices, 'r_boyoq', fq.floor, 'Shiftga shpaklyovka + bo‘yoq'));
+      } else {
+        finItems.push(line(prices, 'r_boyoq', fq.wall + (vasa ? 0 : fq.floor)));
+      }
+      finItems.push(line(prices, 'r_kafel', fq.tile));
+      finItems.push(line(prices, 'r_pol', fq.floor - fq.tileFloor));
+      finItems.push(line(prices, vasa ? 'r_shift_vasa' : 'r_shift', fq.floor));
+      var fk = facadeKey(s.facade);
+      finItems.push(line(prices, fk, fq.facade));
+      if (fq.ayvon > 0) finItems.push(line(prices, 'r_ayvon', fq.ayvon));
+      if (fq.stairs > 0) finItems.push(line(prices, 'r_zina', fq.stairs));
+      comItems.push(line(prices, 'r_elektr', fq.floor));
+      comItems.push(line(prices, 'r_suv', fq.wet));
+      comItems.push(line(prices, 'r_septik', 1));
+      if (fq.houseFloor > 0) {
+        comItems.push(line(prices, 'r_kotyol', 1));
+        comItems.push(line(prices, 'r_radiator', fq.houseFloor));
+        comItems.push(line(prices, 'r_gaz', 1));
+      }
+    }
+
+    /* 4) HOVLI OBODONLASHTIRISH */
+    var yardItems = [];
+    buildings.filter(function (b) { return b.cat === 'yard'; }).forEach(function (b) {
+      var sum = Math.round(b.cost * (1 + laborK));
+      yardItems.push({ key: b.key, name: b.name + ' (material + ish)', qty: 1, unit: 'komplekt', price: sum, sum: sum });
+    });
+    var g = L.gate, h = it.house;
+    var zBot = h ? h.ayvonZ0 - 1.2 : L.D / 2 - 6;
+    var paving = (g.w + 0.6) * Math.max(0, L.D / 2 - zBot);
+    if (h) paving += Math.max(h.w, 4) * 1.6;
+    if (it.pool) paving += (it.pool.w + 1.6) * (it.pool.d + 1.6) - it.pool.w * it.pool.d;
+    if (it.garage) paving += it.garage.w * it.garage.d * 0.3;
+    yardItems.push(line(prices, 'r_yolak', paving));
+    if (it.garden) {
+      var lawn = Math.max(0, (it.garden.x1 - it.garden.x0) * Math.max(0, it.garden.z1 - it.garden.z0) * 0.6);
+      if (lawn > 0) yardItems.push(line(prices, 'r_gazon', lawn));
+    }
+    if (it.pool) yardItems.push(line(prices, 'r_basseyn', it.pool.w * it.pool.d));
+    if (it.besedka) yardItems.push(line(prices, 'r_besedka', 1));
+    yardItems.push(line(prices, 'r_yoritish', Math.round(2 * (L.W + L.D) / 8) + 4));
+
+    function catTotal(items) { return items.reduce(function (t, x) { return t + (x.sum || 0); }, 0); }
+    var categories = [
+      { key: 'korobka', icon: '🧱', name: 'Korobka (qora suvoqqacha)', items: korItems, total: catTotal(korItems) },
+      { key: 'finish', icon: '🎨', name: 'Pardozlash (to‘liq bitirish)', items: finItems, total: catTotal(finItems) },
+      { key: 'comm', icon: '🔌', name: 'Kommunikatsiya (elektr, suv, isitish, gaz)', items: comItems, total: catTotal(comItems) },
+      { key: 'yard', icon: '🌳', name: 'Hovli obodonlashtirish', items: yardItems, total: catTotal(yardItems) }
+    ];
+    var grand = 0;
+    categories.forEach(function (c) { c.enabled = cats[c.key] !== false; if (c.enabled) grand += c.total; });
+
+    var builtArea = (h ? h.area : 0);
     return {
       buildings: buildings,
+      korobkaBuildings: korBuild,
       totals: totals,
       materialsCost: materialsCost,
-      labor: labor,
-      extra: extra,
-      grand: materialsCost + labor + extra
+      labor: korLabor,
+      extra: korExtra,
+      categories: categories,
+      houseArea: builtArea,
+      perM2: builtArea > 0 ? Math.round(grand / builtArea) : 0,
+      grand: grand
     };
   }
 
@@ -348,6 +549,7 @@
 
   window.HovliCalc = {
     MATERIALS: MATERIALS,
+    SERVICES: SERVICES,
     DEFAULT_PRICES: DEFAULT_PRICES,
     DEFAULT_PERCENTS: DEFAULT_PERCENTS,
     compute: compute,

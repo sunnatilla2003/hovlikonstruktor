@@ -21,79 +21,220 @@
      Barcha o'lchamlar metrda.
   ================================================================== */
 
-  /* Uy ichidagi xonalar sxemasi (qatorlar bo'yicha ulushlar) */
-  var ROOM_SCHEMES = {
-    '1floor': [
-      {
-        street: [
-          { name: 'Yotoqxona 1', f: 1, win: 1, side: 'street' },
-          { name: 'Yotoqxona 2', f: 1, win: 1, side: 'street' },
-          { name: 'Yotoqxona 3', f: 1, win: 1, side: 'street', minW: 10 }
-        ],
-        yard: [
-          { name: 'Mehmonxona', f: 0.42, win: 2, side: 'yard' },
-          { name: 'Dahliz', f: 0.16, win: 0, side: 'yard', entry: true },
-          { name: 'Oshxona', f: 0.25, win: 1, side: 'yard' },
-          { name: 'Sanuzel', f: 0.17, win: 1, side: 'yard', small: true }
-        ]
-      }
-    ],
-    '2floor': [
-      {
-        street: [
-          { name: 'Yotoqxona', f: 0.42, win: 1, side: 'street' },
-          { name: 'Zina', f: 0.22, win: 1, side: 'street', stairs: true },
-          { name: 'Sanuzel', f: 0.36, win: 1, side: 'street', small: true }
-        ],
-        yard: [
-          { name: 'Mehmonxona', f: 0.45, win: 2, side: 'yard' },
-          { name: 'Dahliz', f: 0.2, win: 0, side: 'yard', entry: true },
-          { name: 'Oshxona', f: 0.35, win: 1, side: 'yard' }
-        ]
-      },
-      {
-        street: [
-          { name: 'Yotoqxona 1', f: 0.42, win: 1, side: 'street' },
-          { name: 'Zina', f: 0.22, win: 1, side: 'street', stairs: true },
-          { name: 'Sanuzel', f: 0.36, win: 1, side: 'street', small: true }
-        ],
-        yard: [
-          { name: 'Yotoqxona 2', f: 0.5, win: 1, side: 'yard' },
-          { name: 'Yotoqxona 3', f: 0.5, win: 1, side: 'yard', terrace: true }
-        ]
-      }
-    ]
-  };
-
+  /* ------------------------------------------------------------------
+     Uy dasturi (xonalar ro'yxati) — parametrlar bo'yicha avtomatik:
+     qavatlar soni, yotoqxonalar soni, kabinet, garderob, o'lcham sinfi.
+     Har bir xona: nominal eni (w, metrda), derazalar soni (win) va belgilar.
+  ------------------------------------------------------------------ */
   var OUTER_T = 0.38;   // tashqi devor qalinligi (1.5 g'isht)
   var INNER_T = 0.25;   // ichki devor qalinligi (1 g'isht)
   var CORRIDOR = 1.5;   // koridor eni
+  var SIZE_K = { compact: 0.88, standard: 1.0, spacious: 1.15 };
+  var SIZE_NAMES = { compact: 'Ixcham', standard: 'O‘rtacha', spacious: 'Keng' };
+
+  function R(name, w, opts) {
+    var r = { name: name, w: w, win: 1 };
+    Object.keys(opts || {}).forEach(function (k) { r[k] = opts[k]; });
+    return r;
+  }
+  function sumW(row) { return row.reduce(function (s, r) { return s + r.w; }, 0); }
+
+  /* Qatorlar uzunligini tenglash: uzun qatordan yotoqxonani qisqa qatorga ko'chiradi */
+  function balanceRows(a, b) {
+    for (var g = 0; g < 8; g++) {
+      var sa = sumW(a), sb = sumW(b);
+      var from = sa > sb ? a : b, to = sa > sb ? b : a;
+      var diff = Math.abs(sa - sb);
+      var idx = -1;
+      for (var i = from.length - 1; i >= 0; i--) {
+        var r0 = from[i];
+        if (r0.fixed || r0.entry || /asosiy|Mehmonxona|Oshxona/.test(r0.name)) continue;
+        if (r0.w * 1.05 < diff) { idx = i; break; }
+      }
+      if (idx < 0) break;
+      to.push(from.splice(idx, 1)[0]);
+    }
+  }
+
+  /**
+   * Uy dasturini tuzadi.
+   * @param {{houseType:string, bedrooms:number, kabinet:boolean, garderob:boolean}} p
+   * @returns {Array<{street:Array, yard:Array}>} qavatlar
+   */
+  function houseProgram(p) {
+    var bed = clamp(Math.round(p.bedrooms || 3), 1, 6);
+    var two = p.houseType === '2floor';
+    var floors = [];
+    if (!two) {
+      var street = [], yard = [];
+      for (var i = 1; i <= bed; i++) {
+        street.push(i === 1 && bed >= 3 ? R('Yotoqxona 1 (asosiy)', 4.6) : R('Yotoqxona ' + i, 3.8));
+      }
+      if (bed >= 3) street.push(R('Sanuzel 2', 2.2, { small: true }));
+      if (p.garderob) street.push(R('Garderob', 2.0, { win: 0 }));
+      yard.push(R('Mehmonxona', bed >= 4 ? 6.4 : 5.6, { win: 2 }));
+      yard.push(R('Dahliz', 2.2, { win: 0, entry: true }));
+      yard.push(R('Oshxona-yemakxona', bed >= 4 ? 5.2 : 4.6));
+      yard.push(R('Sanuzel', 2.3, { small: true }));
+      yard.push(R('Qozonxona', 2.0, { small: true }));
+      if (p.kabinet) yard.push(R('Kabinet', 3.2));
+      balanceRows(street, yard);
+      floors.push({ street: street, yard: yard });
+    } else {
+      var guest = bed >= 4;
+      var up = bed - (guest ? 1 : 0);
+      var s1 = [R('Zina', 2.6, { stairs: true, fixed: true })];
+      if (guest) s1.push(R('Yotoqxona (mehmon)', 3.8));
+      if (p.kabinet && !guest) s1.push(R('Kabinet', 3.2));
+      s1.push(R('Sanuzel', 2.3, { small: true }));
+      s1.push(R('Qozonxona', 2.0, { small: true }));
+      var y1 = [
+        R('Mehmonxona', up >= 4 ? 6.6 : 5.8, { win: 2 }),
+        R('Dahliz', 2.4, { win: 0, entry: true }),
+        R('Oshxona-yemakxona', up >= 4 ? 5.4 : 5.0)
+      ];
+      if (p.kabinet && guest) y1.push(R('Kabinet', 3.2));
+      var s2 = [R('Zina', 2.6, { stairs: true, fixed: true })], y2 = [];
+      for (var j = 1; j <= up; j++) {
+        var room = j === 1 ? R('Yotoqxona 1 (asosiy)', 4.6) : R('Yotoqxona ' + (j + (guest ? 1 : 0)), 3.8);
+        (j % 2 ? s2 : y2).push(room);
+      }
+      s2.push(R('Sanuzel', 2.3, { small: true }));
+      if (up >= 3) y2.push(R('Sanuzel 2', 2.2, { small: true }));
+      if (p.garderob) y2.push(R('Garderob', 2.0, { win: 0 }));
+      if (!y2.length) y2.push(R('Zal (hol)', 3.6));
+      balanceRows(s2, y2);
+      // zina har doim ko'cha qatorining boshida (ikkala qavatda bir joyda)
+      s2.sort(function (a, b) { return (b.stairs ? 1 : 0) - (a.stairs ? 1 : 0); });
+      if (!y2.length) y2.push(R('Zal (hol)', 3.6));
+      y2[0].terrace = true;   // terrasa (ayvon usti)ga chiqish eshigi
+      floors.push({ street: s1, yard: y1 }, { street: s2, yard: y2 });
+    }
+    return floors;
+  }
 
   /**
    * Uy xonalarini hisoblaydi (uyning lokal koordinatalarida).
    * x: [-w/2, w/2], z: [-d/2 (hovli/ayvon tomoni), d/2 (ko'cha tomoni)]
+   * @param {object} p        — uy parametrlari
+   * @param {number} maxW     — uy uchun ruxsat etilgan maksimal eni (m)
+   * @param {number} targetD  — (ixtiyoriy) zich yerda kichraytirilgan chuqurlik
    */
-  function computeRooms(w, d, houseType) {
-    var scheme = ROOM_SCHEMES[houseType] || ROOM_SCHEMES['1floor'];
-    var iw = w - 2 * OUTER_T, id = d - 2 * OUTER_T;
+  /**
+   * Milliy (bir qatorli) uy: xonalar yonma-yon, har biri ayvonga ochiladi, koridor yo'q.
+   * Foydalanuvchi xonalar ro'yxatini (nomi, sof eni, sof chuqurligi) beradi.
+   * Chuqurligi kichik xonalarning orqasida sanuzel / kladovka hosil bo'ladi.
+   */
+  var BACK_NAMES = ['Sanuzel', 'Kladovka', 'Qozonxona', 'Kladovka 2', 'Kladovka 3', 'Kladovka 4', 'Kladovka 5', 'Kladovka 6'];
+  function defaultMilliyRooms() {
+    return [
+      { name: 'Kichik xona 1', w: 4, d: 4 },
+      { name: 'Mehmonxona 1', w: 4, d: 6 },
+      { name: 'Mehmonxona 2', w: 4, d: 6 },
+      { name: 'Kichik xona 2', w: 4, d: 4 }
+    ];
+  }
+  function computeRoomsMilliy(p) {
+    var list = (p.milliyRooms && p.milliyRooms.length ? p.milliyRooms : defaultMilliyRooms()).map(function (r) {
+      return { name: String(r.name || 'Xona').slice(0, 24), w: clamp(Number(r.w) || 4, 2.0, 9), d: clamp(Number(r.d) || 5, 2.5, 9) };
+    });
+    var n = list.length, IT = INNER_T;
+    var dMax = list.reduce(function (m2, r) { return Math.max(m2, r.d); }, 0);
+    var iw = list.reduce(function (t, r) { return t + r.w; }, 0) + (n - 1) * IT;
+    var id = dMax;
     var ix0 = -iw / 2, ix1 = iw / 2, iz0 = -id / 2, iz1 = id / 2;
-    var rb = id * 0.45;                        // ko'cha tomondagi qator chuqurligi
-    var zStreet0 = iz1 - rb;                   // ko'cha qatori boshlanishi
-    var zCorr0 = zStreet0 - CORRIDOR;          // koridor boshlanishi
-    var floors = [];
+    var rooms = [], walls = [], backIdx = 0, totalArea = 0, interiorDoors = 0;
+    var x = ix0;
+    list.forEach(function (r, i) {
+      var x0 = i === 0 ? ix0 : x;
+      var x1 = i === n - 1 ? ix1 : x0 + r.w + (i === 0 ? IT / 2 : IT);
+      var hasBack = dMax - r.d >= 1.2;
+      var zSplit = hasBack ? iz0 + r.d + IT / 2 : iz1;
+      rooms.push({ name: r.name, x0: x0, x1: x1, z0: iz0, z1: zSplit, row: 'yard', side: 'yard', win: 2, door: true });
+      if (hasBack) {
+        var bn = BACK_NAMES[backIdx++] || 'Kladovka';
+        rooms.push({ name: bn, x0: x0, x1: x1, z0: zSplit, z1: iz1, row: 'street', side: 'street', win: 1, small: true });
+        walls.push({ x0: x0, z0: zSplit, x1: x1, z1: zSplit, gaps: [{ c: (x0 + x1) / 2, w: 0.8 }] });
+        interiorDoors++;
+      }
+      if (i > 0) walls.push({ x0: x0, z0: iz0, x1: x0, z1: iz1, gaps: [] });
+      x = x1;
+    });
+    rooms.forEach(function (r) {
+      var eps = 0.01;
+      var nw = (r.x1 - r.x0) - (r.x0 > ix0 + eps ? IT / 2 : 0) - (r.x1 < ix1 - eps ? IT / 2 : 0);
+      var nd = (r.z1 - r.z0) - (r.z0 > iz0 + eps ? IT / 2 : 0) - (r.z1 < iz1 - eps ? IT / 2 : 0);
+      r.netW = r1(nw); r.netD = r1(nd); r.area = r1(nw * nd);
+      totalArea += nw * nd;
+    });
+    var interiorLen = walls.reduce(function (s2, wl) { return s2 + Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0); }, 0);
+    var windows = rooms.reduce(function (s2, r) { return s2 + (r.win || 0); }, 0);
+    var bedrooms = list.filter(function (r) { return !/Mehmon/i.test(r.name); }).length;
+    return {
+      floors: [{ index: 0, rooms: rooms, walls: walls, interiorLen: interiorLen, doors: interiorDoors + n - 1, windows: windows }],
+      inner: { x0: ix0, x1: ix1, z0: iz0, z1: iz1 },
+      w: iw + 2 * OUTER_T,
+      d: id + 2 * OUTER_T,
+      squeezed: false,
+      milliy: true,
+      totalArea: r1(totalArea),
+      bedrooms: bedrooms,
+      builtArea: 0, density: 0
+    };
+  }
 
-    scheme.forEach(function (fl, fi) {
+  function computeRooms(p, maxW, targetD) {
+    if (p.houseType === 'milliy') return computeRoomsMilliy(p);
+    var k = SIZE_K[p.sizeClass] || 1;
+    var prog = houseProgram(p);
+    var rowStreet = 4.2 * k, rowYard = 5.0 * k;
+    var maxRow = 0;
+    prog.forEach(function (fl) {
+      maxRow = Math.max(maxRow, sumW(fl.street) * k, sumW(fl.yard) * k);
+    });
+    var iw = maxRow, squeeze = 1;
+    if (maxW && iw + 2 * OUTER_T > maxW) {
+      squeeze = Math.max(0.3, (maxW - 2 * OUTER_T) / iw);
+      iw = Math.max(4, maxW - 2 * OUTER_T);
+    }
+    var id = rowStreet + CORRIDOR + rowYard;
+    if (targetD && targetD - 2 * OUTER_T < id - 0.01) {
+      var fd = Math.max(0.5, (targetD - 2 * OUTER_T - CORRIDOR) / (rowStreet + rowYard));
+      rowStreet *= fd; rowYard *= fd;
+      id = rowStreet + CORRIDOR + rowYard;
+    }
+    var ix0 = -iw / 2, ix1 = iw / 2, iz0 = -id / 2, iz1 = id / 2;
+    var zStreet0 = iz1 - rowStreet;
+    var zCorr0 = zStreet0 - CORRIDOR;
+    var floors = [];
+    var totalArea = 0;
+
+    prog.forEach(function (fl, fi) {
       var rooms = [], walls = [];
       function placeRow(list, z0, z1, rowName) {
-        var items = list.filter(function (r) { return !r.minW || iw >= r.minW; });
-        var sum = items.reduce(function (s, r) { return s + r.f; }, 0);
+        var fixedSum = 0, flexSum = 0;
+        list.forEach(function (r) { if (r.fixed) fixedSum += r.w * k * Math.min(1, squeeze); else flexSum += r.w; });
+        var rest = Math.max(iw - fixedSum, 1);
+        // kichik xonalar (sanuzel, dahliz, qozonxona) me'yoriy minimal enidan torayib ketmasin
+        var minOf = function (r) { return r.entry ? 1.9 : (r.small ? (/Qozonxona/.test(r.name) ? 1.6 : 1.8) : 0); };
+        var widths = list.map(function (r) { return r.fixed ? r.w * k * Math.min(1, squeeze) : rest * r.w / flexSum; });
+        var lockSum = 0, freeFlex = 0;
+        list.forEach(function (r, i2) {
+          if (!r.fixed && minOf(r) && widths[i2] < minOf(r)) { widths[i2] = minOf(r); lockSum += widths[i2]; r._lock = true; }
+          else if (!r.fixed) freeFlex += r.w;
+        });
+        if (lockSum > 0 && freeFlex > 0) {
+          var rest2 = Math.max(rest - lockSum, 1);
+          list.forEach(function (r, i2) { if (!r.fixed && !r._lock) widths[i2] = rest2 * r.w / freeFlex; });
+        }
+        list.forEach(function (r) { delete r._lock; });
         var x = ix0;
-        items.forEach(function (r, idx) {
-          var rw = iw * r.f / sum;
-          var x1 = idx === items.length - 1 ? ix1 : x + rw;
+        list.forEach(function (r, idx) {
+          var rw = widths[idx];
+          var x1 = idx === list.length - 1 ? ix1 : x + rw;
           rooms.push({
             name: r.name, x0: x, x1: x1, z0: z0, z1: z1, row: rowName,
-            win: r.win, side: r.side, entry: !!r.entry, stairs: !!r.stairs,
+            win: r.win, side: rowName, entry: !!r.entry, stairs: !!r.stairs,
             small: !!r.small, terrace: !!r.terrace
           });
           if (idx > 0) walls.push({ x0: x, z0: z0, x1: x, z1: z1, gaps: [] });
@@ -104,33 +245,63 @@
       placeRow(fl.yard, iz0, zCorr0, 'yard');
       rooms.push({ name: 'Koridor', x0: ix0, x1: ix1, z0: zCorr0, z1: zStreet0, row: 'corr', win: 0, side: null, corridor: true });
 
-      // Koridor devorlari (eshik o'rinlari bilan)
       function gapsFor(row) {
         return rooms.filter(function (r) { return r.row === row; }).map(function (r) {
-          var c = (r.x0 + r.x1) / 2;
           var gw = (r.entry || r.stairs) ? Math.min(r.x1 - r.x0 - 0.3, 1.6) : 0.9;
-          return { c: c, w: gw };
+          return { c: (r.x0 + r.x1) / 2, w: gw };
         });
       }
       walls.push({ x0: ix0, z0: zStreet0, x1: ix1, z1: zStreet0, gaps: gapsFor('street') });
       walls.push({ x0: ix0, z0: zCorr0, x1: ix1, z1: zCorr0, gaps: gapsFor('yard') });
 
-      // Xonalarning sof (devorsiz) o'lchamlari
       rooms.forEach(function (r) {
         var eps = 0.01;
         var nw = (r.x1 - r.x0) - (r.x0 > ix0 + eps ? INNER_T / 2 : 0) - (r.x1 < ix1 - eps ? INNER_T / 2 : 0);
         var nd = (r.z1 - r.z0) - (r.z0 > iz0 + eps ? INNER_T / 2 : 0) - (r.z1 < iz1 - eps ? INNER_T / 2 : 0);
         r.netW = r1(nw); r.netD = r1(nd); r.area = r1(nw * nd);
+        totalArea += nw * nd;
       });
 
-      var interiorLen = walls.reduce(function (s, wl) {
-        return s + Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0);
-      }, 0);
+      var interiorLen = walls.reduce(function (s, wl) { return s + Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0); }, 0);
       var doors = rooms.filter(function (r) { return r.row !== 'corr' && !r.entry && !r.stairs; }).length;
       var windows = rooms.reduce(function (s, r) { return s + (r.win || 0); }, 0);
       floors.push({ index: fi, rooms: rooms, walls: walls, interiorLen: interiorLen, doors: doors, windows: windows });
     });
-    return { floors: floors, inner: { x0: ix0, x1: ix1, z0: iz0, z1: iz1 } };
+    var bedrooms = 0;
+    floors.forEach(function (fl) { fl.rooms.forEach(function (r) { if (/Yotoqxona/.test(r.name)) bedrooms++; }); });
+    return {
+      floors: floors,
+      inner: { x0: ix0, x1: ix1, z0: iz0, z1: iz1 },
+      w: iw + 2 * OUTER_T,
+      d: id + 2 * OUTER_T,
+      squeezed: floors.some(function (fl) {
+        return fl.rooms.some(function (r) {
+          return (/Yotoqxona/.test(r.name) && r.netW < 2.75) || (/Mehmonxona/.test(r.name) && r.netW < 3.6);
+        });
+      }),
+      totalArea: r1(totalArea),
+      bedrooms: bedrooms,
+      sizeName: SIZE_NAMES[p.sizeClass] || SIZE_NAMES.standard
+    };
+  }
+
+  function houseParams(s) {
+    return {
+      houseType: s.houseType, bedrooms: s.bedrooms || 3, sizeClass: s.sizeClass || 'standard',
+      kabinet: !!s.kabinet, garderob: !!s.garderob, milliyRooms: s.milliyRooms
+    };
+  }
+
+  /* Bo'sh oraliqlar: [a,b] dan band oraliqlarni chiqarib tashlaydi */
+  function freeIntervals(a, b, occ) {
+    var list = occ.slice().sort(function (p, q) { return p[0] - q[0]; });
+    var out = [], cur = a;
+    list.forEach(function (o) {
+      if (o[0] > cur) out.push([cur, Math.min(o[0], b)]);
+      cur = Math.max(cur, o[1]);
+    });
+    if (cur < b) out.push([cur, b]);
+    return out.filter(function (x) { return x[1] - x[0] > 0.2; });
   }
 
   /**
@@ -139,7 +310,7 @@
    */
   function computeLayout(s) {
     var W = s.width, D = s.depth, b = s.buildings;
-    var two = s.houseType === '2floor';
+    var two = s.houseType === '2floor';   // 'milliy' — 1 qavatli bir qatorli uy
     var m = 1.0;                       // devordan (zabor) ichki chekinish
     var innerW = W - 2 * m;
     var res = {
@@ -159,22 +330,22 @@
     /* --- Asosiy uy --- */
     var house = null;
     if (b.house) {
-      var tW = two ? 10.5 : 13.0;
-      var tD = two ? 9.0 : 10.0;
-      var avail = innerW - (gar ? gar.w + 1.0 : 3.6);
-      var hw = clamp(avail, 6.0, tW);
-      if (avail < 6.0) hw = Math.max(4.8, avail);
-      house = { w: hw, d: tD, ayvon: two ? 2.4 : 2.8 };
+      var hp = houseParams(s);
+      var availW = Math.max(6.0, innerW - (gar ? gar.w + 0.6 : 3.4));
+      var nominal = computeRooms(hp, availW);
+      house = { w: nominal.w, d: nominal.d, ayvon: two ? 2.4 : 2.8, hp: hp, maxW: availW, squeezed: nominal.squeezed };
+      // Milliy uy ko'cha eniga sig'masa — hovlining chap yonida, ayvoni hovliga qaragan holda joylashadi
+      house.rot = !!(nominal.milliy && nominal.w > availW);
     }
 
     var hasMid = !!(b.kitchen || b.bath);
     var dims = {
-      setback: clamp(D * 0.06, 1.5, 3.0),
-      hd: house ? house.d : 0,
-      ay: house ? house.ayvon : 0,
+      setback: clamp(D * 0.08, 1.5, 6.0),
+      hd: house ? (house.rot ? house.w : house.d) : 0,
+      ay: house && !house.rot ? house.ayvon : 0,
       mid: hasMid ? 5.0 : 0,
       back: b.barn ? 5.0 : 0,
-      garden: b.garden ? 3.0 : 0,
+      garden: Math.max(b.garden && !(house && house.rot) ? 3.0 : 0, b.pool ? 5.2 : 0, b.besedka ? 4.8 : 0),
       gap: 1.5
     };
     function frontDepth(d) {
@@ -194,8 +365,8 @@
       res.crowded = true;
       var mins = {
         setback: 1.0,
-        hd: house ? (two ? 7.0 : 7.5) : 0,
-        ay: house ? 1.8 : 0,
+        hd: house ? (house.rot ? house.w : (house.hp.houseType === 'milliy' ? house.d : house.d * 0.82)) : 0,
+        ay: house && !house.rot ? 1.8 : 0,
         mid: hasMid ? 3.5 : 0,
         back: b.barn ? 3.5 : 0,
         garden: 0,
@@ -212,7 +383,13 @@
         if (gar) gar.d = Math.min(gar.d, frontDepth(dims) - 0.3);
       }
     }
-    if (house) { house.d = dims.hd; house.ayvon = dims.ay; }
+    if (house) {
+      if (!house.rot) house.ayvon = dims.ay;
+      if (!house.rot && house.hp.houseType !== 'milliy' && dims.hd < house.d - 0.01) {
+        var shr = computeRooms(house.hp, house.maxW, dims.hd);
+        house.w = shr.w; house.d = shr.d;
+      }
+    }
     if (gar) gar.d = Math.max(3.0, Math.min(gar.d, Math.max(frontDepth(dims) - 0.5, 3.0)));
 
     /* --- Joylashtirish --- */
@@ -233,17 +410,32 @@
 
     if (house) {
       var regionX0 = -W / 2 + m;
-      var regionX1 = gar ? gar.x0 - 1.0 : res.gate.kalitkaX - kalitkaW / 2 - 0.3;
+      var regionX1 = gar ? gar.x0 - 0.6 : res.gate.kalitkaX - kalitkaW / 2 - 0.3;
       var cx = (regionX0 + regionX1) / 2;
       if (regionX1 - regionX0 < house.w) cx = regionX0 + house.w / 2;
-      house.x = cx;
-      house.z1 = zFront - dims.setback;        // ko'cha tomondagi devor
-      house.z0 = house.z1 - house.d;           // hovli tomondagi devor
-      house.z = (house.z0 + house.z1) / 2;
-      house.ayvonZ0 = house.z0 - house.ayvon;
+      if (house.rot) {
+        house.fx0 = -W / 2 + m;
+        house.fx1 = house.fx0 + house.d;
+        house.fz1 = zFront - dims.setback;
+        house.fz0 = house.fz1 - house.w;
+        house.x = (house.fx0 + house.fx1) / 2;
+        house.z = (house.fz0 + house.fz1) / 2;
+        house.z1 = house.fz1; house.z0 = house.fz0;
+        house.ayvonZ0 = house.fz0;
+        house.ax0 = house.fx1; house.ax1 = house.fx1 + house.ayvon; house.az0 = house.fz0; house.az1 = house.fz1;
+      } else {
+        house.x = cx;
+        house.z1 = zFront - dims.setback;        // ko'cha tomondagi devor
+        house.z0 = house.z1 - house.d;           // hovli tomondagi devor
+        house.z = (house.z0 + house.z1) / 2;
+        house.ayvonZ0 = house.z0 - house.ayvon;
+        house.fx0 = house.x - house.w / 2; house.fx1 = house.x + house.w / 2; house.fz0 = house.z0; house.fz1 = house.z1;
+        house.ax0 = house.fx0; house.ax1 = house.fx1; house.az0 = house.ayvonZ0; house.az1 = house.z0;
+      }
       house.type = s.houseType;
       house.floorsCount = two ? 2 : 1;
-      house.rooms = computeRooms(house.w, house.d, s.houseType);
+      house.rooms = computeRooms(house.hp, house.maxW, house.d);
+      house.area = house.rooms.totalArea;
       res.items.house = house;
     }
 
@@ -283,44 +475,67 @@
       cursor = midZ0;
     }
 
-    /* Bog' va uzum ishkomi */
-    if (b.garden) {
+    /* Bog', basseyn, shiypon (besedka) va uzum ishkomi */
+    if (b.garden || b.pool || b.besedka) {
       var gz1 = zFrontBottom - dims.gap * 0.6;
       var gz0 = hasMid ? midZ1 + dims.gap * 0.6 : backTop + (b.barn ? dims.gap : 0.5);
       var gx0 = -W / 2 + m + 0.3, gx1 = W / 2 - m - 0.3;
-      var g = { x0: gx0, x1: gx1, z0: gz0, z1: gz1, trees: [] };
       var depthG = gz1 - gz0;
-      // Ishkom
-      if (depthG >= 2.5) {
-        var iwid = Math.min(8.0, (gx1 - gx0) * 0.6);
-        var icx = house ? clamp(house.x, gx0 + iwid / 2, gx1 - iwid / 2) : (gx0 + gx1) / 2;
-        g.ishkom = { x0: icx - iwid / 2, x1: icx + iwid / 2, z0: gz0 + 0.3, z1: Math.min(gz1 - 0.3, gz0 + 0.3 + Math.min(depthG - 0.6, 6.0)) };
-      } else if (hasMid) {
-        var lx = res.items.kitchen ? res.items.kitchen.x1 + 0.6 : -W / 2 + m + 0.5;
-        var rx = res.items.bath ? res.items.bath.x0 - 0.6 : W / 2 - m - 0.5;
-        if (rx - lx >= 3) g.ishkom = { x0: lx, x1: Math.min(rx, lx + 8), z0: midZ0 + 0.3, z1: midZ1 - 0.3 };
-      }
-      // Mevali daraxtlar
-      var treeSpots = [];
-      if (depthG >= 2.0) {
-        var ix0g = g.ishkom ? g.ishkom.x0 : (gx0 + gx1) / 2;
-        var ix1g = g.ishkom ? g.ishkom.x1 : (gx0 + gx1) / 2;
-        var zc = (gz0 + gz1) / 2;
-        for (var tx = gx0 + 1.2; tx < ix0g - 1.0; tx += 3.2) treeSpots.push([tx, zc]);
-        for (var tx2 = gx1 - 1.2; tx2 > ix1g + 1.0; tx2 -= 3.2) treeSpots.push([tx2, zc]);
-      }
-      // Orqa qismda bo'sh joy bo'lsa (molxona yo'q bo'lsa)
-      if (!b.barn) {
-        var zb = -D / 2 + m + 1.6;
-        if (!hasMid || zb < (midZ0 || 0) - 1.6) {
-          for (var bx = -W / 2 + m + 1.5; bx < W / 2 - m - 1.0; bx += 3.5) treeSpots.push([bx, zb]);
+      var occ = [];
+      if (b.pool) {
+        if (depthG >= 4.4 && gx1 - gx0 >= 8) {
+          var pl = clamp((gx1 - gx0) * 0.35, 5, 9), pd = clamp(depthG - 1.4, 3, 4.5);
+          var pz = (gz0 + gz1) / 2;
+          var pool = { x0: gx0 + 0.9, x1: gx0 + 0.9 + pl, z0: pz - pd / 2, z1: pz + pd / 2, w: pl, d: pd };
+          res.items.pool = pool;
+          occ.push([pool.x0 - 0.9, pool.x1 + 0.9]);
+        } else {
+          res.warnings.push({ level: 'info', text: 'Basseyn uchun joy yetmaydi: uy va orqa binolar orasida kamida 4,5 m bo\u2018sh joy kerak. Yer bo\u2018yini kattalashtiring yoki 2 qavatli uy tanlang.' });
         }
-      } else {
-        var leftX = res.items.barn.omborX1 + 1.5;
-        for (var bx2 = leftX; bx2 < W / 2 - m - 1.0; bx2 += 3.2) treeSpots.push([bx2, zBackEdge + 1.8]);
       }
-      g.trees = treeSpots.slice(0, 14);
-      res.items.garden = g;
+      if (b.besedka) {
+        var bsz = clamp(Math.min(depthG - 1.0, 4.5), 3, 4.5);
+        var bes = { x0: gx1 - 0.6 - bsz, x1: gx1 - 0.6, z0: (gz0 + gz1) / 2 - bsz / 2, z1: (gz0 + gz1) / 2 + bsz / 2, w: bsz, d: bsz };
+        if (depthG >= 3.6 && !(res.items.pool && bes.x0 < res.items.pool.x1 + 1.2)) {
+          res.items.besedka = bes;
+          occ.push([bes.x0 - 0.8, bes.x1 + 0.8]);
+        } else {
+          res.warnings.push({ level: 'info', text: 'Shiypon (besedka) uchun joy yetmaydi. Yer o\u2018lchamini kattalashtiring yoki boshqa binoni o\u2018chiring.' });
+        }
+      }
+      if (b.garden) {
+        var g = { x0: gx0, x1: gx1, z0: gz0, z1: gz1, trees: [] };
+        var free = freeIntervals(gx0, gx1, occ).sort(function (p, q) { return (q[1] - q[0]) - (p[1] - p[0]); });
+        var best = free[0];
+        if (depthG >= 2.5 && best && best[1] - best[0] >= 3.5) {
+          var iwid = Math.min(8.0, (best[1] - best[0]) - 1.0);
+          var pref = house ? house.x : (best[0] + best[1]) / 2;
+          var icx = clamp(pref, best[0] + iwid / 2 + 0.3, best[1] - iwid / 2 - 0.3);
+          g.ishkom = { x0: icx - iwid / 2, x1: icx + iwid / 2, z0: gz0 + 0.3, z1: Math.min(gz1 - 0.3, gz0 + 0.3 + Math.min(depthG - 0.6, 6.0)) };
+          occ.push([g.ishkom.x0 - 1.0, g.ishkom.x1 + 1.0]);
+        } else if (hasMid) {
+          var lx = res.items.kitchen ? res.items.kitchen.x1 + 0.6 : -W / 2 + m + 0.5;
+          var rx = res.items.bath ? res.items.bath.x0 - 0.6 : W / 2 - m - 0.5;
+          if (rx - lx >= 3) g.ishkom = { x0: lx, x1: Math.min(rx, lx + 8), z0: midZ0 + 0.3, z1: midZ1 - 0.3 };
+        }
+        var treeSpots = [];
+        if (depthG >= 2.0) {
+          var zc = (gz0 + gz1) / 2;
+          freeIntervals(gx0, gx1, occ).forEach(function (iv) {
+            for (var tx = iv[0] + 1.2; tx <= iv[1] - 1.0; tx += 3.2) treeSpots.push([tx, zc]);
+          });
+        }
+        if (!b.barn) {
+          var zb = -D / 2 + m + 1.6;
+          if (!hasMid || zb < (midZ0 || 0) - 1.6) {
+            for (var bx = -W / 2 + m + 1.5; bx < W / 2 - m - 1.0; bx += 3.5) treeSpots.push([bx, zb]);
+          }
+        } else {
+          for (var bx2 = res.items.barn.omborX1 + 1.5; bx2 < W / 2 - m - 1.0; bx2 += 3.2) treeSpots.push([bx2, zBackEdge + 1.8]);
+        }
+        g.trees = treeSpots.slice(0, 18);
+        res.items.garden = g;
+      }
     }
 
     /* --- Zichlik va ogohlantirishlar --- */
@@ -330,6 +545,8 @@
     if (res.items.kitchen) built += res.items.kitchen.w * res.items.kitchen.d;
     if (res.items.bath) built += res.items.bath.w * res.items.bath.d;
     if (res.items.barn) built += (res.items.barn.w + res.items.barn.ow) * res.items.barn.d;
+    if (res.items.pool) built += res.items.pool.w * res.items.pool.d;
+    if (res.items.besedka) built += res.items.besedka.w * res.items.besedka.d;
     res.builtArea = r1(built);
     res.density = built / (W * D);
 
@@ -337,9 +554,9 @@
     var sotixTxt = String(res.sotix).replace('.', ',');
     if (res.crowded || res.density > 0.5 || (res.sotix <= 4.5 && cnt >= 5)) {
       if (!two && b.house) {
-        res.warnings.push({ level: 'warn', text: sotixTxt + ' sotix yerga barcha binolar zich joylashadi, 2 qavatli uy qurish yoki molxonani ixchamlashtirish tavsiya etiladi.' });
+        res.warnings.push({ level: 'warn', text: sotixTxt + ' sotix yerga barcha binolar zich joylashadi, 2 qavatli uy qurish' + (b.barn ? ' yoki molxonani ixchamlashtirish' : ' yoki ba’zi binolardan voz kechish') + ' tavsiya etiladi.' });
       } else {
-        res.warnings.push({ level: 'warn', text: sotixTxt + ' sotix yerga barcha binolar zich joylashadi, molxonani ixchamlashtirish yoki ba’zi binolardan voz kechish tavsiya etiladi.' });
+        res.warnings.push({ level: 'warn', text: sotixTxt + ' sotix yerga barcha binolar zich joylashadi, ' + (b.barn ? 'molxonani ixchamlashtirish yoki ' : '') + 'ba’zi binolardan voz kechish tavsiya etiladi.' });
       }
     }
     if (res.severe) {
@@ -352,13 +569,16 @@
         res.warnings.push({ level: 'info', text: 'Molxona yashash uyidan atigi ' + String(r1(Math.max(dist, 0))).replace('.', ',') + ' m uzoqlikda. Sanitariya talablariga ko‘ra kamida 10–15 m masofa tavsiya etiladi.' });
       }
     }
+    if (house && house.rooms.squeezed) {
+      res.warnings.push({ level: 'warn', text: 'Tanlangan xonalar soni yer eniga sig\u2018maydi \u2014 xonalar torayib qoldi. 2 qavatli loyiha, kamroq xona yoki enliroq yer tavsiya etiladi.' });
+    }
     if (W < 10) {
       res.warnings.push({ level: 'info', text: 'Yer eni ' + String(r1(W)).replace('.', ',') + ' m — juda tor. Uyni yer bo‘yi bo‘ylab cho‘zilgan (uzun) loyihada qurish maqsadga muvofiq.' });
     }
     return res;
   }
 
-  window.HovliLayout = { compute: computeLayout, computeRooms: computeRooms, OUTER_T: OUTER_T, INNER_T: INNER_T };
+  window.HovliLayout = { compute: computeLayout, computeRooms: computeRooms, houseParams: houseParams, SIZE_NAMES: SIZE_NAMES, OUTER_T: OUTER_T, INNER_T: INNER_T, defaultMilliyRooms: defaultMilliyRooms };
 
   /* ==================================================================
      2. TEKSTURALAR (Canvas orqali, tashqi rasmlarsiz)
@@ -443,6 +663,82 @@
     ctx.fillStyle = '#e3cfa8'; ctx.fillRect(0, 0, 128, 128);
     noise(ctx, 128, 128, 18);
     return (TEX_CACHE.plaster = finishTex(c, 1.5, 1.5));
+  }
+  function parquetTexture() {
+    if (TEX_CACHE.parquet) return TEX_CACHE.parquet;
+    var W = 128, H = 128, c = makeCanvas(W, H), ctx = c.getContext('2d');
+    ctx.fillStyle = '#b98a57'; ctx.fillRect(0, 0, W, H);
+    for (var r = 0; r < 8; r++) {
+      var off = (r % 2) * 32;
+      for (var k = -1; k < 3; k++) {
+        ctx.fillStyle = shade('#b98a57', (Math.random() - 0.5) * 0.18);
+        ctx.fillRect(k * 64 + off + 1, r * 16 + 1, 62, 14);
+      }
+    }
+    noise(ctx, W, H, 10);
+    return (TEX_CACHE.parquet = finishTex(c, 1.6, 1.6));
+  }
+  function carpetTexture() {
+    if (TEX_CACHE.carpet) return TEX_CACHE.carpet;
+    var W = 128, H = 128, c = makeCanvas(W, H), ctx = c.getContext('2d');
+    ctx.fillStyle = '#8e2430'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#d9a441'; ctx.lineWidth = 4; ctx.strokeRect(6, 6, W - 12, H - 12);
+    ctx.strokeStyle = '#1f3e73'; ctx.lineWidth = 3; ctx.strokeRect(14, 14, W - 28, H - 28);
+    ctx.fillStyle = '#d9a441';
+    ctx.beginPath(); ctx.moveTo(W / 2, 30); ctx.lineTo(W - 34, H / 2); ctx.lineTo(W / 2, H - 30); ctx.lineTo(34, H / 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#1f3e73';
+    ctx.beginPath(); ctx.moveTo(W / 2, 46); ctx.lineTo(W - 50, H / 2); ctx.lineTo(W / 2, H - 46); ctx.lineTo(50, H / 2); ctx.closePath(); ctx.fill();
+    noise(ctx, W, H, 12);
+    var t = new THREE.CanvasTexture(c);
+    t.anisotropy = 4;
+    return (TEX_CACHE.carpet = t);
+  }
+  function loyTexture() {
+    if (TEX_CACHE.loy) return TEX_CACHE.loy;
+    var c = makeCanvas(128, 128), ctx = c.getContext('2d');
+    ctx.fillStyle = '#b8936a'; ctx.fillRect(0, 0, 128, 128);
+    noise(ctx, 128, 128, 30);
+    ctx.strokeStyle = 'rgba(232, 205, 140, 0.55)'; ctx.lineWidth = 1;
+    for (var i = 0; i < 70; i++) {          // somon tolalari
+      var x = Math.random() * 128, y = Math.random() * 128, a = Math.random() * Math.PI;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); ctx.stroke();
+    }
+    return (TEX_CACHE.loy = finishTex(c, 1.2, 1.2));
+  }
+  function shiferTexture() {
+    if (TEX_CACHE.shifer) return TEX_CACHE.shifer;
+    var W = 128, H = 128;
+    var c = makeCanvas(W, H), ctx = c.getContext('2d');
+    var grd = ctx.createLinearGradient(0, 0, W, 0);
+    for (var i = 0; i <= 4; i++) {          // to'lqinlar
+      grd.addColorStop(i / 4, '#c9c9c9');
+      if (i < 4) grd.addColorStop(i / 4 + 0.125, '#ffffff');
+    }
+    ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H);
+    noise(ctx, W, H, 14);
+    ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(0, H - 4, W, 4);  // varaqlar ustma-ust chizig'i
+    return (TEX_CACHE.shifer = finishTex(c, 0.6, 1.1));
+  }
+  function woodTexture() {
+    if (TEX_CACHE.gateWood) return TEX_CACHE.gateWood;
+    var W = 128, H = 128;
+    var c = makeCanvas(W, H), ctx = c.getContext('2d');
+    ctx.fillStyle = '#7a4a26'; ctx.fillRect(0, 0, W, H);
+    for (var x = 0; x < W; x += 2) {
+      ctx.fillStyle = 'rgba(40, 20, 5,' + (Math.random() * 0.25).toFixed(2) + ')';
+      ctx.fillRect(x, 0, 1, H);
+    }
+    // o'ymakor naqsh panellari
+    ctx.strokeStyle = 'rgba(30, 15, 5, 0.6)'; ctx.lineWidth = 3;
+    ctx.strokeRect(10, 10, W - 20, H - 20);
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, 28, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, 14, 0, Math.PI * 2); ctx.stroke();
+    for (var k = 0; k < 8; k++) {
+      var a = k * Math.PI / 4;
+      ctx.beginPath(); ctx.moveTo(W / 2 + Math.cos(a) * 14, H / 2 + Math.sin(a) * 14);
+      ctx.lineTo(W / 2 + Math.cos(a) * 28, H / 2 + Math.sin(a) * 28); ctx.stroke();
+    }
+    return (TEX_CACHE.gateWood = finishTex(c, 0.9, 1.0));
   }
   function blockTexture() {
     if (TEX_CACHE.block) return TEX_CACHE.block;
@@ -550,14 +846,33 @@
     red: { name: 'Qizil pishgan g‘isht', color: '#ffffff', tex: function () { return brickTexture('brickRed', '#a8472c', '#d8cbb5'); } },
     yellow: { name: 'Sariq g‘isht', color: '#ffffff', tex: function () { return brickTexture('brickYellow', '#d9b061', '#efe6d2'); } },
     travertine: { name: 'Oq travertin', color: '#ffffff', tex: travertineTexture },
-    beige: { name: 'Bej suvoq', color: '#ffffff', tex: plasterTexture }
+    beige: { name: 'Bej suvoq', color: '#ffffff', tex: plasterTexture },
+    orange: { name: 'Och qizil pishgan g‘isht', color: '#ffffff', tex: function () { return brickTexture('brickOrange', '#c8703f', '#e2d6c2'); } },
+    brown: { name: 'Jigarrang g‘isht', color: '#ffffff', tex: function () { return brickTexture('brickBrown', '#6f3c26', '#cbbca6'); } },
+    white: { name: 'Oq (silikat) g‘isht', color: '#ffffff', tex: function () { return brickTexture('brickWhite', '#e7e1d3', '#b9b0a0'); } },
+    loy: { name: 'Somonli loy suvoq', color: '#ffffff', tex: loyTexture }
   };
   var ROOFS = {
     bordo: { name: 'To‘q qizil (bordo)', color: '#7a1f22' },
     green: { name: 'Yashil', color: '#2f6b3a' },
     blue: { name: 'To‘q ko‘k', color: '#1f3e73' },
-    brown: { name: 'Jigarrang', color: '#5b3a24' }
+    brown: { name: 'Jigarrang', color: '#5b3a24' },
+    shifer_kok: { name: 'Ko‘k shifer', color: '#8aa3b8', shifer: true },
+    shifer_kul: { name: 'Kulrang shifer', color: '#a3a6a3', shifer: true }
   };
+  var GATES = {
+    metall: { name: 'Naqshli metall darvoza', color: '#2c4a3e', wood: false },
+    yogoch: { name: 'O‘ymakor yog‘och darvoza', color: '#ffffff', wood: true },
+    kovka: { name: 'Temir kovka darvoza', color: '#1f2124', wood: false }
+  };
+  function applyGate(M, key) {
+    var g = GATES[key] || GATES.metall;
+    M.gate.map = g.wood ? woodTexture() : null;
+    M.gate.color.set(g.color);
+    M.gate.metalness = g.wood ? 0 : 0.6;
+    M.gate.roughness = g.wood ? 0.75 : 0.45;
+    M.gate.needsUpdate = true;
+  }
 
   function createMaterials() {
     var M = {};
@@ -584,6 +899,8 @@
     M.asphalt = new THREE.MeshStandardMaterial({ map: groundTexture('asphalt', '#4a4c50', 30, 2), roughness: 1 });
     M.sidewalk = new THREE.MeshStandardMaterial({ color: 0xa7a39a, roughness: 1 });
     M.water = new THREE.MeshStandardMaterial({ color: 0x4f8fb3, roughness: 0.15, metalness: 0.3 });
+    M.pool = new THREE.MeshStandardMaterial({ color: 0x38b6dd, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.9 });
+    M.poolTile = new THREE.MeshStandardMaterial({ color: 0xe9f6fb, roughness: 0.5 });
     M.white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
     M.leaf = new THREE.MeshStandardMaterial({ color: 0x4e8a34, roughness: 0.9, flatShading: true });
     M.leafDark = new THREE.MeshStandardMaterial({ color: 0x3b6e2a, roughness: 0.9, flatShading: true });
@@ -594,7 +911,15 @@
     M.hay = new THREE.MeshStandardMaterial({ color: 0xd8b85a, roughness: 1 });
     M.carBody = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.3, metalness: 0.6 });
     M.tire = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.9 });
-    M.floor = new THREE.MeshStandardMaterial({ color: 0xd9c3a0, roughness: 0.8 });
+    M.floor = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, map: parquetTexture() });
+    M.ceramic = new THREE.MeshStandardMaterial({ color: 0xf6f6f3, roughness: 0.25 });
+    M.water = new THREE.MeshStandardMaterial({ color: 0x8fcbe6, roughness: 0.1 });
+    M.fabric = new THREE.MeshStandardMaterial({ color: 0x7c8692, roughness: 1 });
+    M.linen = new THREE.MeshStandardMaterial({ color: 0xf5f2ea, roughness: 1 });
+    M.blanket = new THREE.MeshStandardMaterial({ color: 0x5f7fa6, roughness: 1 });
+    M.counter = new THREE.MeshStandardMaterial({ color: 0x33373c, roughness: 0.5 });
+    M.carpet = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, map: carpetTexture() });
+    M.kurpacha = new THREE.MeshStandardMaterial({ color: 0xb23a48, roughness: 1 });
     M.floorWet = new THREE.MeshStandardMaterial({ color: 0xb7cad3, roughness: 0.6 });
     M.innerWall = new THREE.MeshStandardMaterial({ color: 0xf3ede2, roughness: 0.9 });
     M.textile = new THREE.MeshStandardMaterial({ color: 0xb8322f, roughness: 0.9 });
@@ -613,8 +938,14 @@
   }
   function applyRoof(M, key) {
     var r = ROOFS[key] || ROOFS.bordo;
-    M.roof.color.set(r.color);
-    M.roofHouse.color.set(r.color);
+    var t = r.shifer ? shiferTexture() : roofTexture();
+    [M.roof, M.roofHouse].forEach(function (m) {
+      m.color.set(r.color);
+      m.map = t;
+      m.metalness = r.shifer ? 0.05 : 0.35;
+      m.roughness = r.shifer ? 0.9 : 0.55;
+      m.needsUpdate = true;
+    });
   }
 
   /* ==================================================================
@@ -747,10 +1078,132 @@
   ================================================================== */
 
   /* -------- 5.1 ASOSIY YASHASH UYI -------- */
+  /* ---------------- Mebel (Planirovka rejimida ko'rinadi) ---------------- */
+  function furnishRoom(M, grp, r, inner) {
+    if (r.corridor || r.stairs) return;
+    var eps = 0.01, IT = INNER_T;
+    var a0 = r.x0 + (r.x0 > inner.x0 + eps ? IT / 2 : 0) + 0.04;
+    var a1 = r.x1 - (r.x1 < inner.x1 - eps ? IT / 2 : 0) - 0.04;
+    var b0 = r.z0 + (r.z0 > inner.z0 + eps ? IT / 2 : 0) + 0.04;
+    var b1 = r.z1 - (r.z1 < inner.z1 - eps ? IT / 2 : 0) - 0.04;
+    var W = a1 - a0, Dd = b1 - b0, cx = (a0 + a1) / 2, cz = (b0 + b1) / 2;
+    if (W < 0.8 || Dd < 0.8) return;
+    var doorZ0 = r.row === 'street' || !!r.door;   // eshik qaysi devorda
+    var farZ = doorZ0 ? b1 : b0, fs = doorZ0 ? -1 : 1; // uzoq devor va unga yo'nalish
+    var y0 = 0.04;
+    function put(w, h, d, mat, x, y, z) {
+      var m = new THREE.Mesh(worldBox(w, h, d), mat);
+      m.position.set(x, y0 + y, z);
+      m.castShadow = false; m.receiveShadow = true;
+      grp.add(m);
+      return m;
+    }
+    var n = r.name;
+    if (/Sanuzel|Hammom/.test(n)) {
+      put(0.55, 0.4, 0.38, M.ceramic, a0 + 0.3, 0.2, cz);            // unitaz
+      put(0.18, 0.38, 0.4, M.ceramic, a0 + 0.09, 0.6, cz);
+      if (W > 1.3) {
+        put(0.45, 0.8, 0.55, M.woodLight, a1 - 0.23, 0.4, cz);       // rakovina tumbasi
+        put(0.47, 0.12, 0.57, M.ceramic, a1 - 0.24, 0.86, cz);
+      }
+      if (Dd >= 2.4 && W >= 1.5) {                                    // vanna
+        var bw = Math.min(1.7, W - 0.1);
+        put(bw, 0.55, 0.72, M.ceramic, cx, 0.28, farZ + fs * 0.38);
+        put(bw - 0.16, 0.02, 0.56, M.water, cx, 0.56, farZ + fs * 0.38);
+      } else if (Dd >= 1.8) {                                         // dush poddoni
+        put(0.85, 0.08, 0.85, M.ceramic, a1 - 0.45, 0.04, farZ + fs * 0.45);
+      }
+      return;
+    }
+    if (/Oshxona/.test(n)) {
+      var cl = Dd - 0.3;
+      put(0.6, 0.86, cl, M.woodLight, a0 + 0.3, 0.43, cz);           // pastki shkaflar
+      put(0.63, 0.04, cl, M.counter, a0 + 0.31, 0.88, cz);           // stoleshnitsa
+      put(0.36, 0.7, cl - 0.2, M.woodLight, a0 + 0.18, 1.85, cz);    // yuqori shkaflar
+      put(0.5, 0.02, 0.58, M.counter, a0 + 0.3, 0.91, cz - cl * 0.2); // plita
+      if (W > 2.4) {                                                  // stol + 4 stul
+        var tx = Math.min(a1 - 0.8, cx + 0.4);
+        put(0.8, 0.05, 1.2, M.wood, tx, 0.74, cz);
+        put(0.12, 0.72, 0.12, M.woodDark, tx, 0.36, cz);
+        [[-0.62, -0.3], [-0.62, 0.3], [0.62, -0.3], [0.62, 0.3]].forEach(function (c) {
+          put(0.4, 0.45, 0.4, M.fabric, tx + c[0], 0.23, cz + c[1]);
+        });
+      }
+      return;
+    }
+    if (/Mehmonxona|Zal/.test(n)) {
+      var cp = new THREE.Mesh(new THREE.BoxGeometry(W * 0.72, 0.012, Dd * 0.62), M.carpet);  // gilam (bitta naqsh)
+      cp.position.set(cx, y0 + 0.006, cz); cp.receiveShadow = true; grp.add(cp);
+      if (W >= 2.6) {                                                 // javon + televizor
+        var jl = Math.min(2.6, Dd - 1.0);
+        put(0.45, 2.0, jl, M.woodDark, a0 + 0.23, 1.0, cz);
+        put(0.05, 0.62, Math.min(1.2, jl - 0.3), M.counter, a0 + 0.48, 1.15, cz);
+      }
+      if (W >= 3.4) {                                                 // divan
+        var sl = Math.min(2.3, Dd - 1.2);
+        put(0.85, 0.42, sl, M.fabric, a1 - 0.45, 0.21, cz);
+        put(0.22, 0.48, sl, M.fabric, a1 - 0.11, 0.62, cz);
+        put(0.85, 0.2, 0.18, M.fabric, a1 - 0.45, 0.52, cz - sl / 2 + 0.09);
+        put(0.85, 0.2, 0.18, M.fabric, a1 - 0.45, 0.52, cz + sl / 2 - 0.09);
+      }
+      // xontaxta (past dasturxon stoli) va atrofida ko'rpachalar
+      var tlx = W >= 3.4 ? (a0 + 0.5 + a1 - 0.95) / 2 : cx;
+      var tl = Math.min(2.2, Dd * 0.5), tw = 0.85;
+      put(tw, 0.32, tl, M.wood, tlx, 0.16, cz);
+      put(tw + 0.04, 0.03, tl + 0.04, M.linen, tlx, 0.33, cz);
+      [-1, 1].forEach(function (sd) {
+        put(0.55, 0.08, tl, M.kurpacha, tlx + sd * (tw / 2 + 0.33), 0.04, cz);
+      });
+      return;
+    }
+    if (/Kabinet/.test(n)) {
+      put(1.3, 0.05, 0.62, M.wood, cx, 0.74, farZ + fs * 0.33);
+      put(1.3, 0.7, 0.04, M.woodDark, cx, 0.37, farZ + fs * 0.05);
+      put(0.48, 0.48, 0.48, M.fabric, cx, 0.24, farZ + fs * 0.95);
+      put(0.05, 0.4, 0.55, M.counter, cx, 1.0, farZ + fs * 0.2);
+      if (W >= 2.4) put(0.36, 2.0, Math.min(1.6, Dd - 1.2), M.woodDark, a0 + 0.18, 1.0, cz);
+      return;
+    }
+    if (/Garderob|Kladovka|Ombor/.test(n)) {
+      put(0.5, 2.0, Dd - 0.2, M.woodLight, a0 + 0.25, 1.0, cz);
+      if (W > 1.7) put(0.5, 2.0, Dd - 0.2, M.woodLight, a1 - 0.25, 1.0, cz);
+      return;
+    }
+    if (/Qozonxona/.test(n)) {
+      put(0.45, 0.75, 0.36, M.ceramic, a0 + 0.24, 1.35, cz - 0.3);
+      put(0.5, 1.4, 0.5, M.ceramic, a0 + 0.3, 0.7, cz + 0.4);
+      return;
+    }
+    if (/Dahliz/.test(n)) {
+      put(0.36, 0.9, Math.min(1.2, Dd - 0.6), M.woodLight, a0 + 0.18, 0.45, cz);
+      return;
+    }
+    if (/Zina/.test(n)) return;
+    // qolgan barcha xonalar — yotoqxona: karavot, tumbochkalar, shkaf
+    var L = 2.05, bwid = (W >= 2.9 && Dd >= 2.6) ? 1.6 : 0.95;
+    bwid = Math.min(bwid, Dd - 0.5);
+    put(L, 0.32, bwid, M.woodDark, a0 + L / 2 + 0.02, 0.16, cz);
+    put(L - 0.1, 0.16, bwid - 0.06, M.linen, a0 + L / 2 + 0.05, 0.4, cz);
+    put(L * 0.62, 0.05, bwid, M.blanket, a0 + L * 0.66, 0.5, cz);
+    put(0.08, 0.95, bwid + 0.12, M.woodDark, a0 + 0.06, 0.48, cz);
+    if (bwid > 1.2) {
+      put(0.34, 0.12, bwid * 0.42, M.linen, a0 + 0.32, 0.54, cz - bwid / 4);
+      put(0.34, 0.12, bwid * 0.42, M.linen, a0 + 0.32, 0.54, cz + bwid / 4);
+    } else put(0.34, 0.12, bwid * 0.8, M.linen, a0 + 0.32, 0.54, cz);
+    if (Dd >= bwid + 1.2) {
+      put(0.42, 0.5, 0.42, M.woodLight, a0 + 0.24, 0.25, cz - bwid / 2 - 0.3);
+      put(0.42, 0.5, 0.42, M.woodLight, a0 + 0.24, 0.25, cz + bwid / 2 + 0.3);
+    }
+    if (W >= L + 1.25) {
+      put(0.6, 2.1, Math.min(1.8, Dd - 1.0), M.woodLight, a1 - 0.3, 1.05, cz);
+    }
+  }
+
   function buildHouse(M, h, s) {
     var root = new THREE.Group();
     root.name = 'house';
     root.position.set(h.x, 0, h.z);
+    if (h.rot) root.rotation.y = -Math.PI / 2;
     var w = h.w, d = h.d, H = s.wallHeight, nF = h.floorsCount;
     var plinthH = 0.45, slabH = 0.25;
     var t = OUTER_T;
@@ -772,7 +1225,7 @@
       // Tashqi eshik bo'shlig'i (Dahliz, hovli tomonda) yoki terrasa eshigi
       var yardGaps = [];
       flData.rooms.forEach(function (r) {
-        if (r.entry || (fi === 1 && r.terrace)) yardGaps.push({ c: (r.x0 + r.x1) / 2, w: 1.1 });
+        if (r.entry || r.door || (fi === 1 && r.terrace)) yardGaps.push({ c: (r.x0 + r.x1) / 2, w: 1.1 });
       });
       // Tashqi devorlar
       wallSegments(shell, -w / 2, d / 2 - t / 2, w / 2, d / 2 - t / 2, H, t, 0, M.facade, []);
@@ -782,6 +1235,19 @@
 
       // Derazalar va eshiklar
       flData.rooms.forEach(function (r) {
+        if (r.door) {
+          // milliy uy: har bir xonaning ayvonga ochiladigan eshigi + ikki yonida deraza
+          var dd = doorMesh(M, 1.0, 2.1, t, 'x', M.wood);
+          dd.position.set((r.x0 + r.x1) / 2, 1.05, -d / 2 + t / 2);
+          shell.add(dd);
+          var rw2 = r.x1 - r.x0;
+          if (rw2 >= 3.0) [0.2, 0.8].forEach(function (fx) {
+            var wv2 = windowMesh(M, Math.min(1.0, rw2 * 0.26), 1.5, t, 'x');
+            wv2.position.set(r.x0 + rw2 * fx, 1.65, -d / 2 + t / 2);
+            shell.add(wv2);
+          });
+          return;
+        }
         if (r.entry || (fi === 1 && r.terrace)) {
           var dm = doorMesh(M, 1.0, 2.1, t, 'x', M.wood);
           dm.position.set((r.x0 + r.x1) / 2, 1.05, -d / 2 + t / 2);
@@ -834,7 +1300,8 @@
       });
       // Pol va xona yorliqlari
       flData.rooms.forEach(function (r) {
-        var fm = (r.name === 'Sanuzel') ? M.floorWet : M.floor;
+        var fm = /Sanuzel|Qozonxona|Oshxona/.test(r.name) ? M.floorWet : M.floor;
+        furnishRoom(M, interior, r, h.rooms.inner);
         var fl = box(r.x1 - r.x0, 0.04, r.z1 - r.z0, fm, (r.x0 + r.x1) / 2, 0.02, (r.z0 + r.z1) / 2, { cast: false });
         interior.add(fl);
         if (r.stairs) {
@@ -1220,6 +1687,61 @@
     return g;
   }
 
+  /* -------- 5.6b BASSEYN -------- */
+  function buildPool(M, p) {
+    var g = new THREE.Group();
+    g.name = 'pool';
+    g.position.set((p.x0 + p.x1) / 2, 0, (p.z0 + p.z1) / 2);
+    var w = p.w, d = p.d;
+    g.add(box(w + 1.6, 0.08, d + 1.6, M.paver, 0, 0.04, 0, { cast: false }));   // atrofidagi maydoncha
+    var rim = 0.25, rh = 0.18;                                                    // bortlar
+    g.add(box(w + 0.5, rh, rim, M.poolTile, 0, 0.08 + rh / 2, d / 2 + rim / 2));
+    g.add(box(w + 0.5, rh, rim, M.poolTile, 0, 0.08 + rh / 2, -d / 2 - rim / 2));
+    g.add(box(rim, rh, d, M.poolTile, w / 2 + rim / 2, 0.08 + rh / 2, 0));
+    g.add(box(rim, rh, d, M.poolTile, -w / 2 - rim / 2, 0.08 + rh / 2, 0));
+    var water = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), M.pool);       // suv
+    water.position.y = 0.12;
+    water.receiveShadow = true;
+    g.add(water);
+    [-0.25, 0.25].forEach(function (dx) {                                         // narvoncha
+      g.add(cyl(0.03, 0.03, 1.0, M.metal, w / 2 - 0.6 + dx, 0.55, d / 2 + 0.05, 8));
+    });
+    [-1, 1].forEach(function (k) {                                                // shezlonglar
+      var lx = k * Math.min(w / 4, 1.6);
+      g.add(box(0.7, 0.25, 1.8, M.white, lx, 0.2, -d / 2 - 1.35));
+      g.add(box(0.7, 0.5, 0.12, M.white, lx, 0.45, -d / 2 - 2.15));
+    });
+    return g;
+  }
+
+  /* -------- 5.6c SHIYPON (BESEDKA) -------- */
+  function buildBesedka(M, bs) {
+    var g = new THREE.Group();
+    g.name = 'besedka';
+    g.position.set((bs.x0 + bs.x1) / 2, 0, (bs.z0 + bs.z1) / 2);
+    var s = bs.w, H = 2.5;
+    g.add(box(s, 0.3, s, M.plinth, 0, 0.15, 0));
+    g.add(box(s - 0.1, 0.05, s - 0.1, M.woodLight, 0, 0.325, 0, { cast: false }));
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (p) {
+      g.add(box(0.16, H, 0.16, M.wood, p[0] * (s / 2 - 0.15), 0.3 + H / 2, p[1] * (s / 2 - 0.15)));
+    });
+    g.add(box(s - 0.3, 0.08, 0.06, M.woodDark, 0, 1.15, -s / 2 + 0.15));        // panjara
+    g.add(box(0.06, 0.08, s - 0.3, M.woodDark, -s / 2 + 0.15, 1.15, 0));
+    g.add(box(0.06, 0.08, s - 0.3, M.woodDark, s / 2 - 0.15, 1.15, 0));
+    g.add(box(s, 0.15, 0.15, M.woodDark, 0, 0.3 + H, s / 2 - 0.15));             // to'sinlar
+    g.add(box(s, 0.15, 0.15, M.woodDark, 0, 0.3 + H, -s / 2 + 0.15));
+    var roof = new THREE.Mesh(new THREE.ConeGeometry(s * 0.82, 1.4, 4, 1), M.roof); // piramida tom
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 0.3 + H + 0.78;
+    roof.castShadow = true; roof.receiveShadow = true;
+    g.add(roof);
+    g.add(cyl(0.6, 0.6, 0.06, M.woodLight, 0, 1.05, 0, 20));                    // stol
+    g.add(cyl(0.08, 0.1, 0.72, M.woodDark, 0, 0.66, 0, 8));
+    g.add(box(s * 0.6, 0.08, 0.4, M.textile, 0, 0.75, -s / 2 + 0.55));          // o'rindiqlar
+    g.add(box(0.4, 0.08, s * 0.5, M.textile, -s / 2 + 0.55, 0.75, 0));
+    return g;
+  }
+
   /* -------- 5.7 HOVLI DEVORI (ZABOR), DARVOZA, KO'CHA -------- */
   function buildFence(M, L, s) {
     var g = new THREE.Group();
@@ -1336,10 +1858,15 @@
     var gate = L.gate;
     var h = L.items.house;
     var zTop = L.D / 2;
-    var zBot = h ? h.ayvonZ0 - 1.2 : L.D / 2 - 6;
+    var zBot = h ? (h.rot ? h.fz1 - 1.6 : h.ayvonZ0 - 1.2) : L.D / 2 - 6;
     var pw = gate.w + 0.6;
     g.add(box(pw, 0.03, zTop - zBot, M.paver, gate.x, 0.025, (zTop + zBot) / 2, { cast: false }));
-    if (h) {
+    if (h && h.rot) {
+      // ayvon oldidagi yo'lak va darvozagacha ko'ndalang yo'lak
+      g.add(box(1.6, 0.03, h.az1 - h.az0, M.paver, h.ax1 + 0.8, 0.025, (h.az0 + h.az1) / 2, { cast: false }));
+      var cx0 = h.ax1, cx1 = gate.x;
+      if (cx1 > cx0) g.add(box(cx1 - cx0, 0.03, 1.6, M.paver, (cx0 + cx1) / 2, 0.025, zBot + 0.8, { cast: false }));
+    } else if (h) {
       var x0 = Math.min(h.x - h.w / 2, gate.x - pw / 2), x1 = Math.max(h.x + h.w / 2, gate.x + pw / 2);
       g.add(box(x1 - x0, 0.03, 1.6, M.paver, (x0 + x1) / 2, 0.025, h.ayvonZ0 - 0.8, { cast: false }));
     }
@@ -1355,11 +1882,14 @@
     barn: '🐄 Molxona + Ombor',
     garage: '🚗 Naves',
     bath: '🚿 Hammom',
-    garden: '🍇 Ishkom'
+    garden: '🍇 Ishkom',
+    pool: '🏊 Basseyn',
+    besedka: '⛱ Shiypon'
   };
 
   function buildAll(M, L, s) {
     var root = new THREE.Group();
+    applyGate(M, s.gateType);
     root.name = 'hovli';
     var labels = new THREE.Group(); labels.name = 'buildingLabels';
     root.add(buildGround(M, L));
@@ -1403,6 +1933,16 @@
         label('garden', (ik.x0 + ik.x1) / 2, 3.9, (ik.z0 + ik.z1) / 2);
       }
     }
+    if (it.pool) {
+      refs.pool = buildPool(M, it.pool);
+      root.add(refs.pool);
+      label('pool', (it.pool.x0 + it.pool.x1) / 2, 2.6, (it.pool.z0 + it.pool.z1) / 2);
+    }
+    if (it.besedka) {
+      refs.besedka = buildBesedka(M, it.besedka);
+      root.add(refs.besedka);
+      label('besedka', (it.besedka.x0 + it.besedka.x1) / 2, 5.0, (it.besedka.z0 + it.besedka.z1) / 2);
+    }
     root.add(labels);
     root.userData = { refs: refs, labels: labels };
     return root;
@@ -1440,6 +1980,8 @@
   window.HovliModels = {
     FACADES: FACADES,
     ROOFS: ROOFS,
+    GATES: GATES,
+    applyGate: applyGate,
     BUILDING_NAMES: BUILDING_NAMES,
     createMaterials: createMaterials,
     applyFacade: applyFacade,

@@ -12,16 +12,28 @@
   ------------------------------------------------------------------ */
   var PHONE_DISPLAY = '70-018-80-20';
   var PHONE_TEL = '+998700188020';
-  var STORAGE_KEY = 'hovli3d_state_v1';
+  var STORAGE_KEY = 'hovli3d_state_v2';
   var tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
   var inTelegram = !!(tg && tg.platform && tg.platform !== 'unknown');
 
-  var DEFAULT_STATE = {
-    width: 20,
+  var DEFAULT_STATE_TPL = {
+    width: 22,
     depth: 30,
     keepArea: false,
-    buildings: { house: true, kitchen: true, barn: true, garage: true, bath: true, garden: true },
+    buildings: { house: true, kitchen: true, barn: false, garage: true, bath: false, garden: true, pool: false, besedka: false },
     houseType: '1floor',
+    bedrooms: 3,
+    sizeClass: 'standard',
+    kabinet: false,
+    garderob: false,
+    categories: { korobka: true, finish: true, comm: true, yard: true },
+    projectId: 'ommabop',
+    milliyRooms: HovliLayout.defaultMilliyRooms(),
+    foundation: { h: 1.2, w: 0.5, mat: 'beton' },
+    wallMat: 'pishgan',
+    ceiling: 'stropil',
+    interior: 'oboy',
+    gateType: 'metall',
     barnMaterial: 'blok',
     fenceMaterial: 'blok',
     facade: 'red',
@@ -32,6 +44,74 @@
     showLabels: true,
     planFloor: 1
   };
+
+  /* ------------------------------------------------------------------
+     Tayyor loyihalar katalogi
+  ------------------------------------------------------------------ */
+  var ALL_OFF = { house: true, kitchen: false, barn: false, garage: false, bath: false, garden: false, pool: false, besedka: false };
+  function bld(extra) { var o = JSON.parse(JSON.stringify(ALL_OFF)); Object.keys(extra).forEach(function (k) { o[k] = extra[k]; }); return o; }
+  // O'zbekona, ommabop va hamyonbop loyihalar (arzonidan qimmatiga qarab)
+  var PRESETS = [
+    { id: 'tejamkor', name: 'Tejamkor hovli', badge: 'Eng arzon', desc: 'Yosh oila uchun: 2 xona, mehmonxona, ayvon, oshxona va ishkom', width: 16, depth: 30,
+      houseType: '1floor', bedrooms: 2, sizeClass: 'compact', kabinet: false, garderob: false,
+      buildings: bld({ kitchen: true, garden: true }), facade: 'red', roof: 'shifer_kok', wallHeight: 2.8, wallMat: 'loy' },
+    { id: 'milliy4', name: 'Milliy 4 xonali uy', badge: 'O‘zbekona', desc: '2 mehmonxona (4×6) va 2 kichik xona (4×4) bir qatorda, ustunli ayvon, darvozaxona, pishgan g‘isht poydevor 1 m', width: 20, depth: 30,
+      houseType: 'milliy', bedrooms: 2, sizeClass: 'standard', kabinet: false, garderob: false,
+      milliyRooms: [{ name: 'Kichik xona 1', w: 4, d: 4 }, { name: 'Mehmonxona 1', w: 4, d: 6 }, { name: 'Mehmonxona 2', w: 4, d: 6 }, { name: 'Kichik xona 2', w: 4, d: 4 }],
+      foundation: { h: 1.0, w: 0.8, mat: 'gisht' },
+      buildings: bld({ kitchen: true, garage: true, garden: true }), facade: 'yellow', roof: 'shifer_kok', wallHeight: 3.0, wallMat: 'pishgan' },
+    { id: 'ommabop', name: 'Ommabop o‘zbek hovlisi', badge: 'Ommabop', desc: '3 yotoqxona, katta mehmonxona, ustunli ayvon, oshxona-tandirxona, naves', width: 22, depth: 30,
+      houseType: '1floor', bedrooms: 3, sizeClass: 'standard', kabinet: false, garderob: false,
+      buildings: bld({ kitchen: true, garage: true, garden: true }), facade: 'red', roof: 'bordo', wallHeight: 3.0 },
+    { id: 'ikkiqavat', name: 'Kichik yerga 2 qavatli uy', badge: 'Hamyonbop', desc: '5–6 sotixga 4 yotoqxona: pastda mehmonxona va oshxona, tepada yotoqlar', width: 18, depth: 30,
+      houseType: '2floor', bedrooms: 4, sizeClass: 'compact', kabinet: false, garderob: false,
+      buildings: bld({ kitchen: true, garden: true }), facade: 'white', roof: 'bordo', wallHeight: 2.8, wallMat: 'blok' },
+    { id: 'ayvonli', name: 'Ayvonli hovli — 4 xona', badge: 'Ommabop', desc: 'Klassik o‘zbek hovlisi: 4 yotoqxona, keng ayvon, hammom, ishkom va so‘ri', width: 25, depth: 35,
+      houseType: '1floor', bedrooms: 4, sizeClass: 'standard', kabinet: false, garderob: false,
+      buildings: bld({ kitchen: true, garage: true, bath: true, garden: true }), facade: 'brown', roof: 'green', wallHeight: 3.0, gateType: 'yogoch' },
+    { id: 'qishloq', name: 'Qishloq hovlisi', badge: 'Hamyonbop', desc: '4 yotoqxona, molxona-qo‘yxona, ombor, tandirxona va katta tomorqa', width: 25, depth: 45,
+      houseType: '1floor', bedrooms: 4, sizeClass: 'standard', kabinet: false, garderob: false,
+      buildings: bld({ kitchen: true, barn: true, garage: true, bath: true, garden: true }), facade: 'orange', roof: 'shifer_kok', wallHeight: 3.0, wallMat: 'loy', interior: 'boyoq' },
+    { id: 'kotej', name: 'Zamonaviy kotej', badge: '', desc: '2 qavatli, 3 yotoqxona, terrasa, travertin fasad va naves', width: 20, depth: 30,
+      houseType: '2floor', bedrooms: 3, sizeClass: 'standard', kabinet: false, garderob: false,
+      buildings: bld({ garage: true, garden: true }), facade: 'travertine', roof: 'brown', wallHeight: 3.0, ceiling: 'gips', interior: 'boyoq', gateType: 'kovka', wallMat: 'blok' },
+    { id: 'katta', name: 'Katta o‘zbek hovlisi', badge: '', desc: '5 yotoqxona, keng xonalar, shiypon, hammom va mevali bog‘', width: 30, depth: 40,
+      houseType: '1floor', bedrooms: 5, sizeClass: 'standard', kabinet: false, garderob: true,
+      buildings: bld({ kitchen: true, garage: true, bath: true, garden: true, besedka: true }), facade: 'red', roof: 'bordo', wallHeight: 3.0, gateType: 'yogoch' },
+    { id: 'kelin', name: 'Katta oila (kelin-kuyovli)', badge: '', desc: '2 qavat, 6 yotoqxona — o‘g‘il-kelinlar uchun alohida xonalar', width: 25, depth: 40,
+      houseType: '2floor', bedrooms: 6, sizeClass: 'standard', kabinet: false, garderob: false,
+      buildings: bld({ kitchen: true, garage: true, bath: true, garden: true }), facade: 'red', roof: 'bordo', wallHeight: 3.0 },
+    { id: 'fermer', name: 'Fermer hovlisi', badge: '', desc: '4 yotoqxona, molxona-ombor, uzun tomorqa va bog‘', width: 25, depth: 80,
+      houseType: '1floor', bedrooms: 4, sizeClass: 'standard', kabinet: false, garderob: false,
+      buildings: bld({ kitchen: true, barn: true, garage: true, bath: true, garden: true }), facade: 'loy', roof: 'shifer_kul', wallHeight: 3.0, wallMat: 'loy', interior: 'boyoq' },
+    { id: 'premium', name: 'Kotej Premium', badge: 'Premium', desc: '2 qavat, 4 yotoqxona, kabinet, basseyn va shiypon', width: 25, depth: 40,
+      houseType: '2floor', bedrooms: 4, sizeClass: 'spacious', kabinet: true, garderob: false,
+      buildings: bld({ kitchen: true, garage: true, garden: true, pool: true, besedka: true }), facade: 'travertine', roof: 'blue', wallHeight: 3.2, ceiling: 'gips', gateType: 'kovka' }
+  ];
+  var PRESET_BY_ID = {};
+  PRESETS.forEach(function (pr) { PRESET_BY_ID[pr.id] = pr; });
+  var PRESET_FIELDS = ['width', 'depth', 'houseType', 'bedrooms', 'sizeClass', 'kabinet', 'garderob', 'facade', 'roof', 'wallHeight', 'wallMat', 'ceiling', 'interior', 'gateType', 'foundation', 'milliyRooms'];
+  var PRESET_DEFAULTS = { wallMat: 'pishgan', ceiling: 'stropil', interior: 'oboy', gateType: 'metall', foundation: { h: 1.2, w: 0.5, mat: 'beton' }, milliyRooms: null };
+  function pv(pr, f) {
+    var v = pr[f] !== undefined ? pr[f] : PRESET_DEFAULTS[f];
+    if (f === 'milliyRooms' && !v) v = HovliLayout.defaultMilliyRooms();
+    return v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
+  }
+  function same(a, b) { return (a && typeof a === 'object') ? JSON.stringify(a) === JSON.stringify(b) : String(a) === String(b); }
+  function presetModified(pr) {
+    if (!pr) return false;
+    for (var i = 0; i < PRESET_FIELDS.length; i++) {
+      var f = PRESET_FIELDS[i];
+      if (f === 'milliyRooms' && pv(pr, 'houseType') !== 'milliy') continue;
+      if (!same(pv(pr, f), state[f])) return true;
+    }
+    return Object.keys(pr.buildings).some(function (k) { return !!pr.buildings[k] !== !!state.buildings[k]; });
+  }
+  function projectLabel() {
+    var pr = PRESET_BY_ID[state.projectId];
+    if (!pr) return 'Individual loyiha';
+    return '«' + pr.name + '»' + (presetModified(pr) ? ' (mijozga moslangan)' : '');
+  }
 
   var state = loadState();
   var layout = null;      // HovliLayout natijasi
@@ -98,7 +178,13 @@
   function validateState(s) {
     s.width = clamp(Number(s.width) || 20, 8, 100);
     s.depth = clamp(Number(s.depth) || 30, 8, 150);
-    if (['1floor', '2floor'].indexOf(s.houseType) < 0) s.houseType = '1floor';
+    if (['1floor', '2floor', 'milliy'].indexOf(s.houseType) < 0) s.houseType = '1floor';
+    if (!Array.isArray(s.milliyRooms) || !s.milliyRooms.length) s.milliyRooms = HovliLayout.defaultMilliyRooms();
+    s.milliyRooms = s.milliyRooms.slice(0, 8).map(function (r, i) {
+      return { name: String((r && r.name) || ('Xona ' + (i + 1))).slice(0, 24), w: clamp(Number(r && r.w) || 4, 2, 9), d: clamp(Number(r && r.d) || 5, 2.5, 9) };
+    });
+    var fnd = s.foundation || {};
+    s.foundation = { h: clamp(Number(fnd.h) || 1.2, 0.4, 2.5), w: clamp(Number(fnd.w) || 0.5, 0.3, 1.2), mat: fnd.mat === 'gisht' ? 'gisht' : 'beton' };
     if (['blok', 'gisht'].indexOf(s.barnMaterial) < 0) s.barnMaterial = 'blok';
     if (['blok', 'gisht'].indexOf(s.fenceMaterial) < 0) s.fenceMaterial = 'blok';
     if (!HovliModels.FACADES[s.facade]) s.facade = 'red';
@@ -114,10 +200,20 @@
       s.percents[k] = isFinite(p) && p >= 0 ? p : HovliCalc.DEFAULT_PERCENTS[k];
     });
     s.planFloor = s.planFloor === 2 ? 2 : 1;
+    s.bedrooms = clamp(Math.round(Number(s.bedrooms) || 3), 1, 6);
+    if (['compact', 'standard', 'spacious'].indexOf(s.sizeClass) < 0) s.sizeClass = 'standard';
+    s.kabinet = !!s.kabinet; s.garderob = !!s.garderob;
+    if (['pishgan', 'loy', 'blok'].indexOf(s.wallMat) < 0) s.wallMat = 'pishgan';
+    if (['stropil', 'gips'].indexOf(s.ceiling) < 0) s.ceiling = 'stropil';
+    if (['oboy', 'boyoq'].indexOf(s.interior) < 0) s.interior = 'oboy';
+    if (!HovliModels.GATES[s.gateType]) s.gateType = 'metall';
+    ['house', 'kitchen', 'barn', 'garage', 'bath', 'garden', 'pool', 'besedka'].forEach(function (k) { s.buildings[k] = !!s.buildings[k]; });
+    ['korobka', 'finish', 'comm', 'yard'].forEach(function (k) { s.categories[k] = s.categories[k] !== false; });
+    if (s.projectId && !PRESET_BY_ID[s.projectId]) s.projectId = null;
     return s;
   }
   function loadState() {
-    var s = clone(DEFAULT_STATE);
+    var s = clone(DEFAULT_STATE_TPL);
     try {
       var raw = localStorage.getItem(STORAGE_KEY);
       if (raw) deepMerge(s, JSON.parse(raw));
@@ -147,7 +243,11 @@
     var sub = {
       width: state.width, depth: state.depth, buildings: state.buildings, houseType: state.houseType,
       barnMaterial: state.barnMaterial, fenceMaterial: state.fenceMaterial, facade: state.facade,
-      roof: state.roof, wallHeight: state.wallHeight, prices: state.prices, percents: state.percents
+      roof: state.roof, wallHeight: state.wallHeight, prices: state.prices, percents: state.percents,
+      bedrooms: state.bedrooms, sizeClass: state.sizeClass, kabinet: state.kabinet, garderob: state.garderob,
+      categories: state.categories, projectId: state.projectId,
+      wallMat: state.wallMat, ceiling: state.ceiling, interior: state.interior, gateType: state.gateType,
+      milliyRooms: state.milliyRooms, foundation: state.foundation
     };
     return btoa(unescape(encodeURIComponent(JSON.stringify(sub)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
@@ -368,10 +468,15 @@
     var h = layout.items.house;
     if (!h) return;
     var S = Math.max(h.w, h.d + h.ayvon);
-    animateCamera(
-      new THREE.Vector3(h.x + h.w * 0.15, S * 1.35 + 8 + (state.planFloor === 2 ? state.wallHeight : 0), h.z + S * 0.75 + 3),
-      new THREE.Vector3(h.x, 0.5, h.z - h.ayvon * 0.3)
-    );
+    var up = S * 1.35 + 8 + (state.planFloor === 2 ? state.wallHeight : 0);
+    if (h.rot) {
+      animateCamera(new THREE.Vector3(h.x + h.ayvon * 0.3 + S * 0.55 + 3, up, h.z + S * 0.15), new THREE.Vector3(h.x + h.ayvon * 0.3, 0.5, h.z));
+    } else {
+      animateCamera(
+        new THREE.Vector3(h.x + h.w * 0.15, up, h.z + S * 0.75 + 3),
+        new THREE.Vector3(h.x, 0.5, h.z - h.ayvon * 0.3)
+      );
+    }
   }
 
   /* ------------------------------------------------------------------
@@ -440,12 +545,14 @@
 
   function renderBuildingSizes() {
     var it = layout.items, rows = [];
-    if (it.house) rows.push('🏠 Asosiy uy: <b>' + fmtM(it.house.w) + ' × ' + fmtM(it.house.d) + ' m</b> + ayvon ' + fmtM(it.house.ayvon) + ' m' + (it.house.floorsCount === 2 ? ' (2 qavat)' : ''));
+    if (it.house) rows.push('🏠 Asosiy uy: <b>' + fmtM(it.house.w) + ' × ' + fmtM(it.house.d) + ' m</b> + ayvon ' + fmtM(it.house.ayvon) + ' m' + (it.house.floorsCount === 2 ? ' (2 qavat)' : '') + ' · <b>' + fmtM(it.house.area) + ' m²</b>');
     if (it.kitchen) rows.push('🍳 Oshxona + tandir: <b>' + fmtM(it.kitchen.w) + ' × ' + fmtM(it.kitchen.d) + ' m</b>');
     if (it.barn) rows.push('🐄 Molxona: <b>' + fmtM(it.barn.w) + ' × ' + fmtM(it.barn.d) + ' m</b>, ombor: <b>' + fmtM(it.barn.ow) + ' × ' + fmtM(it.barn.d * 0.85) + ' m</b>' + (layout.barnDistance !== undefined ? ' · uydan ' + fmtM(Math.max(0, layout.barnDistance)) + ' m' : ''));
     if (it.garage) rows.push('🚗 Naves: <b>' + fmtM(it.garage.w) + ' × ' + fmtM(it.garage.d) + ' m</b>');
     if (it.bath) rows.push('🚿 Hammom: <b>' + fmtM(it.bath.w) + ' × ' + fmtM(it.bath.d) + ' m</b>');
     if (it.garden) rows.push('🍇 Bog‘: ' + (it.garden.ishkom ? 'ishkom <b>' + fmtM(it.garden.ishkom.x1 - it.garden.ishkom.x0) + ' × ' + fmtM(it.garden.ishkom.z1 - it.garden.ishkom.z0) + ' m</b>, ' : '') + it.garden.trees.length + ' ta daraxt');
+    if (it.pool) rows.push('🏊 Basseyn: <b>' + fmtM(it.pool.w) + ' × ' + fmtM(it.pool.d) + ' m</b>');
+    if (it.besedka) rows.push('⛱ Shiypon: <b>' + fmtM(it.besedka.w) + ' × ' + fmtM(it.besedka.d) + ' m</b>');
     rows.push('🧱 Zabor: <b>' + fmtM(2 * (layout.W + layout.D)) + ' m</b> perimetr, darvoza ' + fmtM(layout.gate.w) + ' m');
     $('buildingSizes').innerHTML = rows.map(function (r) { return '<li>' + r + '</li>'; }).join('');
   }
@@ -454,13 +561,33 @@
   var MAT_BY_KEY = {};
   HovliCalc.MATERIALS.forEach(function (m) { MAT_BY_KEY[m.key] = m; });
 
+  function catIcon(k) { return { korobka: '🧱', finish: '🎨', comm: '🔌', yard: '🌳' }[k] || ''; }
+  var CAT_SHORT = { korobka: 'Korobka', finish: 'Pardozlash', comm: 'Kommunikatsiya', yard: 'Hovli obodon.' };
+
   function renderSmeta() {
     $('grandTotal').textContent = money(calc.grand);
-    $('matTotal').textContent = HovliCalc.fmtShortMoney(calc.materialsCost);
-    $('laborTotal').textContent = HovliCalc.fmtShortMoney(calc.labor);
-    $('extraTotal').textContent = HovliCalc.fmtShortMoney(calc.extra);
+    var on = calc.categories.filter(function (c) { return c.enabled; });
+    var label = on.length === 4 ? 'Kalit topshirishgacha — umumiy xarajat'
+      : (on.length === 1 && on[0].key === 'korobka' ? '“Qora suvoqqacha” (Korobka) — umumiy xarajat'
+      : 'Tanlangan bo‘limlar — umumiy xarajat');
+    $('grandLabel').textContent = label;
+    $('perM2').textContent = calc.houseArea ? 'Uy maydoni ' + fmtM(calc.houseArea) + ' m² · 1 m² ≈ ' + HovliCalc.fmtShortMoney(calc.perM2) : '';
+    $('catMinis').innerHTML = calc.categories.map(function (c) {
+      return '<div class="cat-mini' + (c.enabled ? '' : ' off') + '"><span>' + catIcon(c.key) + ' ' + CAT_SHORT[c.key] + '</span><b>' + HovliCalc.fmtShortMoney(c.total) + '</b></div>';
+    }).join('');
 
-    // Binolar bo'yicha
+    var openCats = qsa('#catList details[open]').map(function (d) { return d.getAttribute('data-k'); });
+    if (!$('catList').children.length) openCats = ['korobka'];
+    $('catList').innerHTML = calc.categories.map(function (c) {
+      var rows = c.items.map(function (x) {
+        var qty = x.unit === 'komplekt' && x.qty === 1 ? '' : num(x.qty) + ' ' + x.unit + ' × ' + num(x.price);
+        return '<tr><td>' + esc(x.name) + (qty ? '<small>' + qty + '</small>' : '') + '</td><td>' + num(x.sum) + '</td></tr>';
+      }).join('') || '<tr><td colspan="2" class="text-slate-400">Bu bo‘lim uchun ish yo‘q</td></tr>';
+      return '<details class="bld cat-block" data-k="' + c.key + '"' + (openCats.indexOf(c.key) >= 0 ? ' open' : '') + '><summary><span>' + catIcon(c.key) + ' ' + esc(c.name) + '</span><span class="cost' + (c.enabled ? '' : ' off') + '">' + HovliCalc.fmtShortMoney(c.total) + '</span></summary>' +
+        '<table class="svc-table">' + rows + '<tr><td><b>Jami</b></td><td><b>' + num(c.total) + '</b></td></tr></table></details>';
+    }).join('');
+
+    // Binolar bo'yicha (korobka materiallari)
     var openKeys = qsa('#perBuilding details[open]').map(function (d) { return d.getAttribute('data-k'); });
     $('perBuilding').innerHTML = calc.buildings.map(function (b) {
       var rows = HovliCalc.MATERIALS.filter(function (m) { return b.items[m.key]; }).map(function (m) {
@@ -471,25 +598,27 @@
       return '<details class="bld" data-k="' + b.key + '"' + (openKeys.indexOf(b.key) >= 0 ? ' open' : '') + '><summary><span>' + esc(b.name) + info + '</span><span class="cost">' + HovliCalc.fmtShortMoney(b.cost) + '</span></summary><table>' + rows + '</table></details>';
     }).join('');
 
-    // Umumiy jadval
+    // Umumiy materiallar jadvali
     var tbody = $('matTable').querySelector('tbody');
     tbody.innerHTML = HovliCalc.MATERIALS.filter(function (m) { return calc.totals[m.key]; }).map(function (m) {
       var q = calc.totals[m.key];
       return '<tr><td>' + esc(m.name) + '</td><td>' + num(q) + ' ' + m.unit + '</td><td>' + num(state.prices[m.key]) + '</td><td>' + num(q * state.prices[m.key]) + '</td></tr>';
     }).join('');
     $('matTable').querySelector('tfoot').innerHTML =
-      '<tr><td colspan="2">Materiallar jami</td><td class="pc"></td><td>' + num(calc.materialsCost) + '</td></tr>' +
-      '<tr><td colspan="2">Ish haqi (' + state.percents.labor + '%)</td><td class="pc"></td><td>' + num(calc.labor) + '</td></tr>' +
-      '<tr><td colspan="2">Transport / kutilmagan (' + state.percents.extra + '%)</td><td class="pc"></td><td>' + num(calc.extra) + '</td></tr>' +
-      '<tr><td colspan="2" style="color:#a8471f">UMUMIY (Korobka)</td><td class="pc"></td><td style="color:#a8471f">' + num(calc.grand) + '</td></tr>';
+      '<tr><td colspan="2">Materiallar jami</td><td class="pc"></td><td>' + num(calc.materialsCost) + '</td></tr>';
   }
 
   function buildPriceEditor() {
     var box = $('priceEditor');
-    box.innerHTML = HovliCalc.MATERIALS.map(function (m) {
-      return '<div class="price-row"><label for="pr_' + m.key + '">' + esc(m.name) + '<small>1 ' + m.unit + ' uchun</small></label>' +
-        '<input id="pr_' + m.key + '" data-price="' + m.key + '" type="text" inputmode="numeric" value="' + num(state.prices[m.key]) + '"></div>';
-    }).join('');
+    function row(key, name, unit) {
+      return '<div class="price-row"><label for="pr_' + key + '">' + esc(name) + '<small>1 ' + unit + ' uchun</small></label>' +
+        '<input id="pr_' + key + '" data-price="' + key + '" type="text" inputmode="numeric" value="' + num(state.prices[key]) + '"></div>';
+    }
+    var html = '<div class="price-group">🧱 Qurilish materiallari</div>' + HovliCalc.MATERIALS.map(function (m) { return row(m.key, m.name, m.unit); }).join('');
+    [['finish', '🎨 Pardozlash (material + ish)'], ['comm', '🔌 Kommunikatsiya (material + ish)'], ['yard', '🌳 Hovli obodonlashtirish']].forEach(function (g) {
+      html += '<div class="price-group">' + g[1] + '</div>' + HovliCalc.SERVICES.filter(function (sv) { return sv.cat === g[0]; }).map(function (sv) { return row(sv.key, sv.name, sv.unit); }).join('');
+    });
+    box.innerHTML = html;
     qsa('[data-price]', box).forEach(function (inp) {
       inp.addEventListener('focus', function () { inp.value = String(state.prices[inp.getAttribute('data-price')]); setTimeout(function () { inp.select(); }, 0); });
       inp.addEventListener('input', function () {
@@ -536,9 +665,12 @@
     o.push('<rect x="' + X(-W / 2) + '" y="' + Y(-D / 2) + '" width="' + W + '" height="' + D + '" fill="' + COLORS.yard + '"/>');
     // yo'lak
     var h = L.items.house, g = L.gate;
-    var zBot = h ? h.ayvonZ0 - 1.2 : D / 2 - 6;
+    var zBot = h ? (h.rot ? h.fz1 - 1.6 : h.ayvonZ0 - 1.2) : D / 2 - 6;
     o.push('<rect x="' + X(g.x - (g.w + 0.6) / 2) + '" y="' + Y(zBot) + '" width="' + (g.w + 0.6) + '" height="' + (D / 2 - zBot) + '" fill="' + COLORS.paver + '"/>');
-    if (h) {
+    if (h && h.rot) {
+      o.push('<rect x="' + X(h.ax1) + '" y="' + Y(h.az0) + '" width="1.6" height="' + r1((h.az1 - h.az0) * 100) / 100 + '" fill="' + COLORS.paver + '"/>');
+      if (g.x > h.ax1) o.push('<rect x="' + X(h.ax1) + '" y="' + Y(zBot) + '" width="' + r1((g.x - h.ax1) * 100) / 100 + '" height="1.6" fill="' + COLORS.paver + '"/>');
+    } else if (h) {
       var x0 = Math.min(h.x - h.w / 2, g.x - (g.w + 0.6) / 2), x1 = Math.max(h.x + h.w / 2, g.x + (g.w + 0.6) / 2);
       o.push('<rect x="' + X(x0) + '" y="' + Y(h.ayvonZ0 - 1.6) + '" width="' + (x1 - x0) + '" height="1.6" fill="' + COLORS.paver + '"/>');
     }
@@ -564,8 +696,8 @@
       });
     }
     if (h) {
-      rect(h.x - h.w / 2, h.ayvonZ0, h.x + h.w / 2, h.z0, COLORS.ayvon, '#b98d5e', 'Ayvon', null, true);
-      rect(h.x - h.w / 2, h.z0, h.x + h.w / 2, h.z1, COLORS.house, COLORS.houseStroke, 'Asosiy uy' + (h.floorsCount === 2 ? ' (2 qavat)' : ''), fmtM(h.w) + ' × ' + fmtM(h.d) + ' m');
+      rect(h.ax0, h.az0, h.ax1, h.az1, COLORS.ayvon, '#b98d5e', 'Ayvon', null, true);
+      rect(h.fx0, h.fz0, h.fx1, h.fz1, COLORS.house, COLORS.houseStroke, 'Asosiy uy' + (h.floorsCount === 2 ? ' (2 qavat)' : ''), h.rot ? fmtM(h.d) + ' × ' + fmtM(h.w) + ' m' : fmtM(h.w) + ' × ' + fmtM(h.d) + ' m');
     }
     if (it.kitchen) rect(it.kitchen.x0, it.kitchen.z0, it.kitchen.x1, it.kitchen.z1, COLORS.kitchen, '#b58a2c', 'Oshxona+Tandir', fmtM(it.kitchen.w) + '×' + fmtM(it.kitchen.d));
     if (it.bath) rect(it.bath.x0, it.bath.z0, it.bath.x1, it.bath.z1, COLORS.bath, '#4f8fb3', 'Hammom', null);
@@ -674,9 +806,20 @@
         });
       }
     });
+    // milliy uy: ayvonga ochiladigan eshiklar va ikki yonidagi derazalar
+    fl.rooms.forEach(function (r) {
+      if (!r.door) return;
+      var cx = (r.x0 + r.x1) / 2, rw = r.x1 - r.x0;
+      o.push('<rect x="' + X(cx - 0.55) + '" y="' + Y(-d / 2) + '" width="1.1" height="' + OT + '" fill="#fdf3e4"/>');
+      o.push('<path d="M' + X(cx - 0.5) + ' ' + Y(-d / 2 + OT) + ' L' + X(cx - 0.5) + ' ' + Y(-d / 2 + OT + 1.0) + ' A 1 1 0 0 0 ' + X(cx + 0.5) + ' ' + Y(-d / 2 + OT) + '" fill="none" stroke="#a8471f" stroke-width="0.04"/>');
+      if (rw >= 3.0) [0.2, 0.8].forEach(function (fx) {
+        var ww = Math.min(1.0, rw * 0.26), wx = r.x0 + rw * fx;
+        o.push('<rect x="' + X(wx - ww / 2) + '" y="' + Y(-d / 2) + '" width="' + ww + '" height="' + OT + '" fill="#bfe1f3" stroke="#4f8fb3" stroke-width="0.03"/>');
+      });
+    });
     // derazalar
     fl.rooms.forEach(function (r) {
-      if (!r.win || r.entry || (floorIndex === 1 && r.terrace)) return;
+      if (!r.win || r.entry || r.door || (floorIndex === 1 && r.terrace)) return;
       var wW = r.small ? 0.7 : (r.stairs ? 0.8 : 1.3);
       for (var k = 0; k < r.win; k++) {
         var cx = r.x0 + (r.x1 - r.x0) * (k + 1) / (r.win + 1);
@@ -724,7 +867,7 @@
     o.push('<line x1="' + (bx - 0.3) + '" y1="' + Y(-d / 2) + '" x2="' + (bx + 0.3) + '" y2="' + Y(-d / 2) + '" stroke="#a8471f" stroke-width="0.04"/>');
     o.push('<line x1="' + (bx - 0.3) + '" y1="' + Y(d / 2) + '" x2="' + (bx + 0.3) + '" y2="' + Y(d / 2) + '" stroke="#a8471f" stroke-width="0.04"/>');
     o.push('<text x="' + (bx + 0.55) + '" y="' + Y(0) + '" font-size="0.42" font-weight="800" text-anchor="middle" fill="#a8471f" transform="rotate(90 ' + (bx + 0.55) + ' ' + Y(0) + ')">' + fmtM(d) + ' m</text>');
-    o.push('<text x="' + X(0) + '" y="' + (vbH - 0.15) + '" font-size="0.3" font-weight="700" text-anchor="middle" fill="#64748b">↓ Ko‘cha tomoni</text>');
+    o.push('<text x="' + X(0) + '" y="' + (vbH - 0.15) + '" font-size="0.3" font-weight="700" text-anchor="middle" fill="#64748b">' + (h.rot ? '↓ Yon (qo‘shni) devor tomoni · ayvon hovliga qaragan' : '↓ Ko‘cha tomoni') + '</text>');
     o.push('</svg>');
     return o.join('');
   }
@@ -800,12 +943,34 @@
       if (card) card.classList.toggle('on', !!state.buildings[k]);
     });
     $('houseOptions').classList.toggle('hidden', !state.buildings.house);
+    $('bedroomsVal').textContent = state.bedrooms;
+    var isM = state.houseType === 'milliy';
+    $('milliyOptions').classList.toggle('hidden', !isM);
+    $('genOptions').classList.toggle('hidden', isM);
+    if (isM && !$('roomEditor').contains(document.activeElement)) renderRoomEditor();
+    if (document.activeElement !== $('fndH')) $('fndH').value = state.foundation.h;
+    if (document.activeElement !== $('fndW')) $('fndW').value = state.foundation.w;
+    setActive('[data-fnd]', 'data-fnd', state.foundation.mat);
+    setActive('[data-size]', 'data-size', state.sizeClass);
+    qsa('[data-hopt]').forEach(function (inp) { inp.checked = !!state[inp.getAttribute('data-hopt')]; });
+    qsa('[data-cat]').forEach(function (inp) { inp.checked = state.categories[inp.getAttribute('data-cat')] !== false; });
+    if (layout && layout.items.house) {
+      var hr = layout.items.house.rooms;
+      $('houseAreaInfo').textContent = 'Uy: ' + fmtM(layout.items.house.w) + ' × ' + fmtM(layout.items.house.d) + ' m (devorlar bilan), umumiy ' + fmtM(layout.items.house.area) + ' m², ' + (hr.milliy ? hr.floors[0].rooms.length + ' xona' : hr.bedrooms + ' yotoqxona') + (layout.items.house.rot ? ' · hovlining yonida, ayvoni hovliga qaragan' : '') + (hr.squeezed ? ' · ⚠ yerga sig‘ishi uchun kichraytirildi' : '');
+    } else $('houseAreaInfo').textContent = '';
+    qsa('#catalog .proj-card').forEach(function (c) {
+      c.classList.toggle('active', c.getAttribute('data-proj') === state.projectId && !presetModified(PRESET_BY_ID[state.projectId]));
+    });
     $('barnOptions').classList.toggle('hidden', !state.buildings.barn);
     setActive('[data-house]', 'data-house', state.houseType);
     setActive('[data-barnmat]', 'data-barnmat', state.barnMaterial);
     setActive('[data-fencemat]', 'data-fencemat', state.fenceMaterial);
     setActive('[data-facade]', 'data-facade', state.facade);
     setActive('[data-roof]', 'data-roof', state.roof);
+    setActive('[data-wallmat]', 'data-wallmat', state.wallMat);
+    setActive('[data-ceil]', 'data-ceil', state.ceiling);
+    setActive('[data-interior]', 'data-interior', state.interior);
+    setActive('[data-gatetype]', 'data-gatetype', state.gateType);
     qsa('[data-h]').forEach(function (b) {
       b.classList.toggle('active', Number(b.getAttribute('data-h')) === state.wallHeight);
     });
@@ -844,15 +1009,164 @@
     toast(fmtM(v) + ' sotix: ' + fmtM(state.width) + ' × ' + fmtM(state.depth) + ' m');
   }
 
+  function renderRoomEditor() {
+    var box = $('roomEditor');
+    box.innerHTML = '<div class="room-row room-head"><span>Xona nomi</span><span>Eni, m</span><span>Chuq., m</span><span></span></div>' +
+      state.milliyRooms.map(function (r, i) {
+        return '<div class="room-row" data-i="' + i + '"><input type="text" maxlength="24" data-rf="name" value="' + esc(r.name) + '">' +
+          '<input type="number" inputmode="decimal" step="0.1" min="2" max="9" data-rf="w" value="' + r.w + '">' +
+          '<input type="number" inputmode="decimal" step="0.1" min="2.5" max="9" data-rf="d" value="' + r.d + '">' +
+          '<button type="button" data-rdel="' + i + '" aria-label="O‘chirish">✕</button></div>';
+      }).join('');
+  }
+  var roomStructDebounced = debounce(function () { update('structure'); }, 450);
+  function bindRoomEditor() {
+    var box = $('roomEditor');
+    box.addEventListener('input', function (e) {
+      var inp = e.target, row = inp.closest('.room-row');
+      if (!row || !inp.getAttribute('data-rf')) return;
+      var r = state.milliyRooms[Number(row.getAttribute('data-i'))], f = inp.getAttribute('data-rf');
+      if (!r) return;
+      if (f === 'name') r.name = inp.value.slice(0, 24) || 'Xona';
+      else {
+        var v = Number(String(inp.value).replace(',', '.'));
+        if (!isFinite(v) || v <= 0) return;
+        r[f] = clamp(v, f === 'w' ? 2 : 2.5, 9);
+      }
+      roomStructDebounced();
+    });
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-rdel]');
+      if (!b) return;
+      if (state.milliyRooms.length <= 1) { toast('Kamida 1 ta xona bo‘lishi kerak'); return; }
+      state.milliyRooms.splice(Number(b.getAttribute('data-rdel')), 1);
+      haptic(); renderRoomEditor(); update('structure');
+    });
+    $('addRoom').addEventListener('click', function () {
+      if (state.milliyRooms.length >= 8) { toast('Ko‘pi bilan 8 ta xona'); return; }
+      state.milliyRooms.push({ name: 'Xona ' + (state.milliyRooms.length + 1), w: 4, d: 5 });
+      haptic(); renderRoomEditor(); update('structure');
+    });
+    function onFnd() {
+      var h = Number(String($('fndH').value).replace(',', '.')), w = Number(String($('fndW').value).replace(',', '.'));
+      if (isFinite(h) && h > 0) state.foundation.h = clamp(h, 0.4, 2.5);
+      if (isFinite(w) && w > 0) state.foundation.w = clamp(w, 0.3, 1.2);
+      update('prices');
+    }
+    $('fndH').addEventListener('change', onFnd);
+    $('fndW').addEventListener('change', onFnd);
+    qsa('[data-fnd]').forEach(function (b) {
+      b.addEventListener('click', function () { state.foundation.mat = b.getAttribute('data-fnd'); haptic(); update('prices'); });
+    });
+  }
+
+  function switchTab(name) {
+    setActive('#tabs .tab', 'data-tab', name);
+    qsa('.pane').forEach(function (p) { p.classList.toggle('active', p.getAttribute('data-pane') === name); });
+    haptic();
+  }
+
+  /* ---------------- KATALOG ---------------- */
+  function presetState(pr) {
+    var st = clone(state);
+    PRESET_FIELDS.forEach(function (f) { st[f] = pv(pr, f); });
+    st.buildings = clone(pr.buildings);
+    return st;
+  }
+  function renderCatalog() {
+    $('catalog').innerHTML = PRESETS.map(function (pr) {
+      var st = presetState(pr);
+      var L = HovliLayout.compute(st);
+      st.categories = { korobka: true, finish: true, comm: true, yard: true };
+      var c = HovliCalc.compute(L, st);
+      var area = L.items.house ? L.items.house.area : 0;
+      var tags = [pr.houseType === '2floor' ? '2 qavat' : '1 qavat', pr.bedrooms + ' yotoq', fmtM(area) + ' m²'];
+      if (pr.buildings.pool) tags.push('basseyn');
+      if (pr.buildings.barn) tags.push('molxona');
+      return '<button type="button" class="proj-card" data-proj="' + pr.id + '">' +
+        (pr.badge ? '<span class="proj-badge' + (pr.badge === 'Premium' ? ' prem' : '') + '">' + pr.badge + '</span>' : '') +
+        '<img class="proj-thumb" alt="" data-thumb="' + pr.id + '" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">' +
+        '<div class="proj-body"><div class="proj-name">' + esc(pr.name) + '</div>' +
+        '<div class="proj-meta">' + fmtM(pr.width * pr.depth / 100) + ' sotix (' + pr.width + '×' + pr.depth + ' m) · ' + esc(pr.desc) + '</div>' +
+        '<div class="proj-tags">' + tags.map(function (t) { return '<span>' + t + '</span>'; }).join('') + '</div>' +
+        '<div class="proj-price"><span>Korobka ≈ ' + HovliCalc.fmtShortMoney(c.categories[0].total) + '</span><span>Kalit topshirish ≈ ' + HovliCalc.fmtShortMoney(c.grand) + '</span></div></div></button>';
+    }).join('');
+    qsa('#catalog .proj-card').forEach(function (card) {
+      card.addEventListener('click', function () { applyPreset(card.getAttribute('data-proj')); });
+    });
+  }
+  function applyPreset(id) {
+    var pr = PRESET_BY_ID[id];
+    if (!pr) return;
+    PRESET_FIELDS.forEach(function (f) { state[f] = pv(pr, f); });
+    state.buildings = clone(pr.buildings);
+    state.projectId = id;
+    state.planFloor = 1;
+    if (planMode) setPlanMode(false);
+    update('structure');
+    update('material');
+    homeView(true);
+    haptic('success');
+    toast('🏡 «' + pr.name + '» yuklandi. Yer o‘lchamini o‘zgartirsangiz, loyiha moslashadi.', 3200);
+    var v = document.querySelector('.viewer') || $('scene');
+    if (v && v.scrollIntoView) v.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function renderThumbnails() {
+    if (!sceneReady || !window.THREE) return;
+    var tr;
+    try {
+      tr = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    } catch (e) { return; }
+    tr.setPixelRatio(1);
+    tr.setSize(360, 270);
+    tr.shadowMap.enabled = true;
+    var ts = new THREE.Scene();
+    ts.background = new THREE.Color(0xcfe6f2);
+    ts.add(new THREE.HemisphereLight(0xeaf4ff, 0x8d7a5a, 0.7));
+    ts.add(new THREE.AmbientLight(0xffffff, 0.12));
+    var ls = new THREE.DirectionalLight(0xfff1d6, 0.95);
+    ls.castShadow = true; ls.shadow.mapSize.set(1024, 1024); ls.shadow.bias = -0.0006;
+    ts.add(ls); ts.add(ls.target);
+    var cam = new THREE.PerspectiveCamera(40, 360 / 270, 0.5, 1500);
+    var queue = PRESETS.slice();
+    function next() {
+      var pr = queue.shift();
+      if (!pr) {
+        HovliModels.applyFacade(M, state.facade); HovliModels.applyRoof(M, state.roof);
+        needsRender = true;
+        tr.dispose();
+        return;
+      }
+      try {
+        var st = presetState(pr);
+        var L = HovliLayout.compute(st);
+        HovliModels.applyFacade(M, pr.facade); HovliModels.applyRoof(M, pr.roof);
+        var g = HovliModels.buildAll(M, L, st);
+        g.traverse(function (o) { if (o.name === 'buildingLabels') o.visible = false; });
+        ts.add(g);
+        var span = Math.max(L.W, L.D);
+        ls.position.set(span * 0.6, span * 1.1, span * 0.9);
+        var sc = ls.shadow.camera; sc.left = sc.bottom = -span * 0.8; sc.right = sc.top = span * 0.8; sc.far = span * 4; sc.updateProjectionMatrix();
+        var dist = span * 0.85 + 6;
+        cam.position.set(L.W * 0.55, dist * 0.62, L.D / 2 + dist * 0.55);
+        cam.lookAt(0, 0, L.D * 0.08);
+        tr.render(ts, cam);
+        var url = tr.domElement.toDataURL('image/jpeg', 0.82);
+        ts.remove(g);
+        disposeGroup(g);
+        var img = document.querySelector('[data-thumb="' + pr.id + '"]');
+        if (img) img.src = url;
+      } catch (e) { console.warn('thumb', pr.id, e); }
+      HovliModels.applyFacade(M, state.facade); HovliModels.applyRoof(M, state.roof);
+      setTimeout(next, 30);
+    }
+    setTimeout(next, 50);
+  }
+
   function bindUI() {
     // Tablar
     qsa('#tabs .tab').forEach(function (t) {
-      t.addEventListener('click', function () {
-        var name = t.getAttribute('data-tab');
-        setActive('#tabs .tab', 'data-tab', name);
-        qsa('.pane').forEach(function (p) { p.classList.toggle('active', p.getAttribute('data-pane') === name); });
-        haptic();
-      });
+      t.addEventListener('click', function () { switchTab(t.getAttribute('data-tab')); });
     });
 
     // Sotix presetlari
@@ -909,6 +1223,27 @@
         if (planMode) setPlanMode(true);
       });
     });
+    bindRoomEditor();
+    qsa('[data-bed]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var v = clamp(state.bedrooms + Number(b.getAttribute('data-bed')), 1, 6);
+        if (v === state.bedrooms) { toast('Yotoqxonalar soni 1 dan 6 gacha'); haptic('warning'); return; }
+        state.bedrooms = v; haptic(); update('structure');
+        if (planMode) setPlanMode(true);
+      });
+    });
+    qsa('[data-size]').forEach(function (b) {
+      b.addEventListener('click', function () { state.sizeClass = b.getAttribute('data-size'); haptic(); update('structure'); if (planMode) setPlanMode(true); });
+    });
+    qsa('[data-hopt]').forEach(function (inp) {
+      inp.addEventListener('change', function () { state[inp.getAttribute('data-hopt')] = inp.checked; haptic(); update('structure'); if (planMode) setPlanMode(true); });
+    });
+    qsa('[data-cat]').forEach(function (inp) {
+      inp.addEventListener('change', function () { state.categories[inp.getAttribute('data-cat')] = inp.checked; haptic(); update('prices'); });
+    });
+    qsa('[data-goto]').forEach(function (b) {
+      b.addEventListener('click', function () { switchTab(b.getAttribute('data-goto')); });
+    });
     qsa('[data-barnmat]').forEach(function (b) {
       b.addEventListener('click', function () { state.barnMaterial = b.getAttribute('data-barnmat'); haptic(); update('structure'); });
     });
@@ -922,6 +1257,18 @@
     });
     qsa('[data-roof]').forEach(function (b) {
       b.addEventListener('click', function () { state.roof = b.getAttribute('data-roof'); haptic(); update('material'); });
+    });
+    qsa('[data-wallmat]').forEach(function (b) {
+      b.addEventListener('click', function () { state.wallMat = b.getAttribute('data-wallmat'); haptic(); update('prices'); });
+    });
+    qsa('[data-ceil]').forEach(function (b) {
+      b.addEventListener('click', function () { state.ceiling = b.getAttribute('data-ceil'); haptic(); update('prices'); });
+    });
+    qsa('[data-interior]').forEach(function (b) {
+      b.addEventListener('click', function () { state.interior = b.getAttribute('data-interior'); haptic(); update('prices'); });
+    });
+    qsa('[data-gatetype]').forEach(function (b) {
+      b.addEventListener('click', function () { state.gateType = b.getAttribute('data-gatetype'); haptic(); update('structure'); });
     });
     qsa('[data-h]').forEach(function (b) {
       b.addEventListener('click', function () { state.wallHeight = Number(b.getAttribute('data-h')); haptic(); update('structure'); });
@@ -998,14 +1345,25 @@
   ------------------------------------------------------------------ */
   var orderType = 'order';
 
+  function variantText() {
+    return 'Devor: ' + { pishgan: 'pishgan g‘isht', loy: 'loy (xom) g‘isht', blok: 'shlakoblok' }[state.wallMat] +
+      '; shift: ' + (state.ceiling === 'gips' ? 'natyajnoy/gipsokarton' : 'o‘zbekcha stropil + vasa') +
+      '; ichki: ' + (state.interior === 'oboy' ? 'oboy' : 'bo‘yoq') +
+      '; darvoza: ' + HovliModels.GATES[state.gateType].name.toLowerCase() +
+      '; poydevor: ' + fmtM(state.foundation.h) + ' m × ' + fmtM(state.foundation.w) + ' m (' + (state.foundation.mat === 'gisht' ? 'pishgan g‘isht' : 'beton') + ')';
+  }
+
   function buildingNames() {
     var b = state.buildings, out = [];
-    if (b.house) out.push('Asosiy uy (' + (state.houseType === '2floor' ? '2 qavatli' : '1 qavatli') + ' + ayvon)');
+    if (b.house && state.houseType === 'milliy') out.push('Milliy uy (bir qator + ayvon): ' + state.milliyRooms.map(function (r) { return r.name + ' ' + fmtM(r.w) + '×' + fmtM(r.d); }).join(', ') + (layout && layout.items.house ? ', jami ' + fmtM(layout.items.house.area) + ' m²' : ''));
+    else if (b.house) out.push('Asosiy uy (' + (state.houseType === '2floor' ? '2 qavatli' : '1 qavatli') + ', ' + state.bedrooms + ' yotoqxona' + (state.kabinet ? ', kabinet' : '') + (state.garderob ? ', garderob' : '') + (layout && layout.items.house ? ', ' + fmtM(layout.items.house.area) + ' m²' : '') + ')');
     if (b.kitchen) out.push('Yozgi/qishki oshxona + Tandirxona');
     if (b.barn) out.push('Molxona/Qo‘yxona + Omborxona (' + (state.barnMaterial === 'gisht' ? 'g‘isht' : 'shlakoblok') + ')');
     if (b.garage) out.push('Darvozaxona + Naves');
     if (b.bath) out.push('Tashqi sanuzel/Hammom');
     if (b.garden) out.push('Bog‘ / Uzum ishkomi');
+    if (b.pool) out.push('Basseyn');
+    if (b.besedka) out.push('Shiypon (besedka)');
     out.push('Zabor (' + (state.fenceMaterial === 'gisht' ? 'g‘isht' : 'shlakoblok') + ')');
     return out;
   }
@@ -1021,7 +1379,9 @@
       '📏 <b>' + fmtM(layout.sotix) + ' sotix</b> (' + fmtM(layout.W) + ' × ' + fmtM(layout.D) + ' m)<br>' +
       '🏗 ' + esc(buildingNames().join(', ')) + '<br>' +
       '🎨 ' + esc(HovliModels.FACADES[state.facade].name) + ', tom: ' + esc(HovliModels.ROOFS[state.roof].name) + ', ' + fmtM(state.wallHeight) + ' m<br>' +
-      '💰 Korobka smetasi: <b>' + money(calc.grand) + '</b>';
+      '🧱 ' + esc(variantText()) + '<br>' +
+      '📁 ' + esc(projectLabel()) + '<br>' +
+      '💰 Smeta (' + calc.categories.filter(function (c) { return c.enabled; }).map(function (c) { return CAT_SHORT[c.key]; }).join(', ') + '): <b>' + money(calc.grand) + '</b>';
     if (!$('custName').value && tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
       var u = tg.initDataUnsafe.user;
       $('custName').value = [u.first_name, u.last_name].filter(Boolean).join(' ').slice(0, 60);
@@ -1046,15 +1406,20 @@
       sotix: layout.sotix,
       width: layout.W,
       depth: layout.D,
-      house_type: state.buildings.house ? (state.houseType === '2floor' ? '2 qavatli' : '1 qavatli') : null,
+      house_type: state.buildings.house ? (state.houseType === '2floor' ? '2 qavatli' : (state.houseType === 'milliy' ? '1 qavatli milliy (bir qatorli, ayvonli)' : '1 qavatli')) : null,
       buildings: buildingNames(),
       facade: HovliModels.FACADES[state.facade].name,
       roof: HovliModels.ROOFS[state.roof].name,
       wall_height: state.wallHeight,
+      variants: variantText(),
       materials_total: calc.materialsCost,
       labor_total: calc.labor,
       extra_total: calc.extra,
       total: calc.grand,
+      project: projectLabel(),
+      house_area: layout.items.house ? layout.items.house.area : 0,
+      bedrooms: state.buildings.house ? (state.houseType === 'milliy' ? 0 : state.bedrooms) : 0,
+      categories: calc.categories.filter(function (c) { return c.enabled; }).map(function (c) { return [c.name, c.total]; }),
       materials: mats
     };
   }
@@ -1062,6 +1427,7 @@
     return (p.type === 'kadastr' ? 'KADASTR LOYIHA ARIZASI' : 'LOYIHA BUYURTMASI') + '\n' +
       'Ism: ' + p.name + '\nTelefon: ' + p.phone + '\n' +
       'Yer: ' + p.sotix + ' sotix (' + p.width + 'x' + p.depth + ' m)\n' +
+      'Loyiha: ' + p.project + '\n' +
       'Binolar: ' + p.buildings.join(', ') + '\n' +
       'Smeta: ' + money(p.total) + (p.comment ? '\nIzoh: ' + p.comment : '');
   }
@@ -1201,6 +1567,10 @@
       '<tr><td>Fasad</td><td>' + esc(HovliModels.FACADES[state.facade].name) + '</td></tr>' +
       '<tr><td>Tom rangi</td><td>' + esc(HovliModels.ROOFS[state.roof].name) + '</td></tr>' +
       '<tr><td>Devor balandligi</td><td>' + fmtM(state.wallHeight) + ' m</td></tr>' +
+      '<tr><td>Uy devori</td><td>' + { pishgan: 'Pishgan g‘isht', loy: 'Loy (xom) g‘isht', blok: 'Shlakoblok' }[state.wallMat] + '</td></tr>' +
+      '<tr><td>Shift / ichki devor</td><td>' + (state.ceiling === 'gips' ? 'Natyajnoy' : 'O‘zbekcha stropil + vasa') + ' / ' + (state.interior === 'oboy' ? 'Oboy' : 'Bo‘yoq') + '</td></tr>' +
+      '<tr><td>Darvoza</td><td>' + esc(HovliModels.GATES[state.gateType].name) + '</td></tr>' +
+      '<tr><td>Poydevor</td><td>' + fmtM(state.foundation.h) + ' m × ' + fmtM(state.foundation.w) + ' m, ' + (state.foundation.mat === 'gisht' ? 'pishgan g‘isht' : 'beton') + '</td></tr>' +
       '<tr><td>Qurilish zichligi</td><td>' + Math.round(layout.density * 100) + '%</td></tr>' +
       '<tr><td>Zabor / molxona materiali</td><td>' + (state.fenceMaterial === 'gisht' ? 'G‘isht' : 'Shlakoblok') + ' / ' + (state.barnMaterial === 'gisht' ? 'G‘isht' : 'Shlakoblok') + '</td></tr>' +
       '</table></div>' +
@@ -1228,26 +1598,42 @@
       html += '</div>';
     }
 
-    // 3-sahifa: materiallar va jami
+    // 3-sahifa: to'liq smeta bo'limlar bo'yicha
     html += '<div class="pdf-page">';
-    html += head('Materiallar va smeta (Korobka)');
-    html += '<div class="pdf-h2">Binolar ro‘yxati va alohida hisob</div>';
+    html += head('To‘liq smeta (bo‘limlar bo‘yicha)');
+    html += '<table class="pdf-kv" style="margin-bottom:6px"><tr><td>Loyiha</td><td>' + esc(projectLabel()) + '</td></tr>' +
+      (it.house ? '<tr><td>Uy</td><td>' + (it.house.floorsCount === 2 ? '2 qavatli' : '1 qavatli') + ', ' + (it.house.rooms.milliy ? 'milliy, ' + state.milliyRooms.length + ' xona' : state.bedrooms + ' yotoqxona') + ', umumiy ' + fmtM(it.house.area) + ' m²</td></tr>' : '') +
+      '</table>';
+    calc.categories.forEach(function (c) {
+      html += '<div class="pdf-h2">' + esc(c.name) + (c.enabled ? '' : ' <span style="color:#94a3b8;font-weight:600">(smetaga kiritilmagan)</span>') + '</div>';
+      html += '<table class="pdf-table"><thead><tr><th>Ish / material</th><th class="r">Miqdor</th><th class="r">Narx</th><th class="r">Summa (so‘m)</th></tr></thead><tbody>' +
+        c.items.map(function (x) {
+          var isK = x.unit === 'komplekt' && x.qty === 1;
+          return '<tr><td>' + esc(x.name) + '</td><td class="r">' + (isK ? '—' : num(x.qty) + ' ' + x.unit) + '</td><td class="r">' + (isK ? '—' : num(x.price)) + '</td><td class="r">' + num(x.sum) + '</td></tr>';
+        }).join('') +
+        '<tr><td colspan="3"><b>Bo‘lim jami</b></td><td class="r"><b>' + num(c.total) + '</b></td></tr></tbody></table>';
+    });
+    html += '<div class="pdf-total"><span>UMUMIY XARAJAT (' + esc(calc.categories.filter(function (c) { return c.enabled; }).map(function (c) { return CAT_SHORT[c.key]; }).join(' + ')) + '):</span><b>' + money(calc.grand) + '</b></div>';
+    if (calc.houseArea) html += '<p class="pdf-foot" style="margin-top:4px">Uy maydonining 1 m² uchun o‘rtacha: ' + money(calc.perM2) + '</p>';
+    html += '</div>';
+
+    // 4-sahifa: materiallar
+    html += '<div class="pdf-page">';
+    html += head('Korobka: binolar va materiallar');
+    html += '<div class="pdf-h2">Binolar ro‘yxati (materiallar narxi)</div>';
     html += '<table class="pdf-table"><thead><tr><th>#</th><th>Bino</th><th>O‘lchami</th><th class="r">Narxi (so‘m)</th></tr></thead><tbody>' + rowsB + '</tbody></table>';
-    html += '<div class="pdf-h2">Umumiy materiallar jadvali</div>';
+    html += '<div class="pdf-h2">Umumiy qurilish materiallari jadvali</div>';
     html += '<table class="pdf-table"><thead><tr><th>Material</th><th class="r">Miqdor</th><th class="r">Narx (so‘m)</th><th class="r">Summa (so‘m)</th></tr></thead><tbody>' + rowsM +
       '<tr><td colspan="3"><b>Materiallar jami</b></td><td class="r"><b>' + num(calc.materialsCost) + '</b></td></tr>' +
-      '<tr><td colspan="3">Ish haqi (' + state.percents.labor + '%)</td><td class="r">' + num(calc.labor) + '</td></tr>' +
-      '<tr><td colspan="3">Transport / kutilmagan xarajatlar (' + state.percents.extra + '%)</td><td class="r">' + num(calc.extra) + '</td></tr>' +
       '</tbody></table>';
-    html += '<div class="pdf-total"><span>“QORA SUVOQQACHA” (KOROBKA) UMUMIY XARAJAT:</span><b>' + money(calc.grand) + '</b></div>';
     html += '<div class="pdf-h2">Kadastr va rasmiy hujjatlar</div>';
     html += '<p style="font-size:10.5px;line-height:1.55;color:#334155;margin:0">1) Qurilishdan oldin tuman qurilish va arxitektura bo‘limidan <b>APZ</b> va qurilishga ruxsatnoma oling (my.gov.uz). ' +
       '2) Uy, molxona, oshxona uchun muhrli loyiha tayyorlating. 3) Qurilish tugagach, <b>DXM</b> yoki <b>my.gov.uz</b> orqali binolarni kadastrga kiritib, <b>kadastr pasporti</b>ni rasmiylashtiring.</p>';
-    html += '<div class="pdf-contact"><div><div style="font-size:12px;font-weight:800;color:#0e3e34">Katta loyihalar, individual 3D dizayn va to‘liq chizmalar bo‘yicha bizga murojaat qiling!</div>' +
+    html += '<div class="pdf-contact"><div><div style="font-size:12px;font-weight:800;color:#0e3e34">Uy va kotej loyihalari, individual 3D dizayn va to‘liq chizmalar bo‘yicha bizga murojaat qiling!</div>' +
       '<div style="font-size:10px;color:#64748b;margin-top:3px">Kadastrga o‘tadigan rasmiy muhrli loyiha · Individual 3D dizayn · To‘liq ishchi chizmalar</div></div>' +
       '<div style="text-align:right"><b>📞 ' + PHONE_DISPLAY + '</b><div style="font-size:10px;color:#64748b">' + PHONE_TEL + '</div></div></div>';
-    html += '<p class="pdf-foot">* Hisob-kitoblar O‘zbekiston qurilish amaliyotidagi o‘rtacha me’yorlar asosida taxminiy tuzilgan (g‘isht 250×120×65 mm, beton M200, qorishma 1:4, Sement M400). ' +
-      'Aniq smeta uchun loyiha va joy sharoitini o‘rganish talab etiladi. Narxlar foydalanuvchi tomonidan kiritilgan.</p>';
+    html += '<p class="pdf-foot">* Hisob-kitoblar O‘zbekiston qurilish amaliyotidagi o‘rtacha me’yorlar va bozor narxlari asosida taxminiy tuzilgan. ' +
+      'Aniq smeta uchun loyiha va joy sharoitini o‘rganish talab etiladi.</p>';
     html += '</div>';
     return html;
   }
@@ -1327,6 +1713,7 @@
   function start() {
     initTelegram();
     recompute();
+    renderCatalog();
     bindUI();
     buildPriceEditor();
     renderAll();
@@ -1336,6 +1723,7 @@
       rebuildScene();
       homeView(false);
       setTimeout(function () { $('loader').classList.add('done'); }, 250);
+      setTimeout(renderThumbnails, 700);
     }
     if (autoPdf) {
       setTimeout(function () {
