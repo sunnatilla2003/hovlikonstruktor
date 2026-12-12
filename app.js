@@ -351,6 +351,9 @@
     renderer.setSize(el.clientWidth, el.clientHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // 'Blender' uslubidagi yumshoq kinematik rang (ACES tonemapping)
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
     el.appendChild(renderer.domElement);
 
     scene = new THREE.Scene();
@@ -472,7 +475,7 @@
     scene.add(hovliGroup);
     if (window.HovliEnv) {
       if (envGroup) { scene.remove(envGroup); disposeGroup(envGroup); }
-      try { envGroup = HovliEnv.build(layout); scene.add(envGroup); } catch (e) { console.warn('env', e); envGroup = null; }
+      try { envGroup = HovliEnv.build(layout, hovliGroup); scene.add(envGroup); } catch (e) { console.warn('env', e); envGroup = null; }
     }
     HovliModels.applyPlanMode(hovliGroup, easeInOut(planT), state.planFloor);
     updateLabelVisibility();
@@ -2083,6 +2086,8 @@
     getCalc: function () { return calc; },
     setPlanMode: function (on) { setPlanMode(on); },
     payload: function () { return buildPayload('Test', '+998900000000', ''); },
+    rinfo: function () { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries }; },
+    setCam: function (p, t) { camera.position.set(p[0], p[1], p[2]); controls.target.set(t[0], t[1], t[2]); controls.update(); needsRender = true; },
     camPos: function () { return camera.position.toArray().map(function (v) { return Math.round(v * 10) / 10; }); },
     tourAt: function (p) { if (!tour) startTour(); if (tour) tour.t0 = performance.now() - p * tour.dur; }
   };

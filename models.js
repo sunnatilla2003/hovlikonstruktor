@@ -1605,8 +1605,19 @@
     mg.add(box(1.0, 0.5, 0.6, M.hay, mw / 2 - 0.7, 0.75, d / 2 + 0.6));
     mg.add(box(1.0, 0.5, 0.6, M.hay, mw / 2 - 1.8, 0.25, d / 2 + 0.6));
     // Sigir va qo'y (ramziy)
-    mg.add(makeCow(M, -mw / 4 + 1.3, d / 2 + 1.1));
-    mg.add(makeSheep(M, -mw / 4 - 0.6, d / 2 + 1.0));
+    if (window.HovliEnv && window.HovliEnv.makeAnimal) {
+      // jonli hayvonlar: 2 sigir, 4 qo'y, tovuqlar — o'z joyida o'tlab yuradi
+      [['cow', -mw / 4 + 1.3, 2.0, 0], ['cow', -mw / 4 + 2.6, 2.4, 1], ['sheep', -mw / 4 - 0.6, 1.6, 0], ['sheep', -mw / 4 - 1.2, 2.3, 1], ['sheep', -mw / 4, 2.8, 2], ['sheep', -mw / 4 - 1.8, 1.4, 3],
+       ['hen', mw / 4, 2.0, 0], ['hen', mw / 4 + 0.6, 2.4, 1], ['hen', mw / 4 - 0.5, 2.6, 2]].forEach(function (a) {
+        var an = window.HovliEnv.makeAnimal(a[0], a[3]);
+        an.position.set(a[1], 0, d / 2 + a[2]);
+        an.userData.yardR = a[0] === 'hen' ? 1.4 : 1.1;
+        mg.add(an);
+      });
+    } else {
+      mg.add(makeCow(M, -mw / 4 + 1.3, d / 2 + 1.1));
+      mg.add(makeSheep(M, -mw / 4 - 0.6, d / 2 + 1.0));
+    }
     g.add(mg);
 
     // Omborxona

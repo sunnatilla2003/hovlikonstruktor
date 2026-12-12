@@ -31,7 +31,25 @@
       bulb: mat(0xfff3d0, { emissive: 0x000000, roughness: 0.3 }),
       skin: mat(0xd6a77a), shirt: [mat(0x2d6cb5), mat(0xb23a48), mat(0x3f8f5a), mat(0xe0b03a)], pants: mat(0x33384a),
       trunk: mat(0x6b4a2b), leaf: mat(0x4f8a3a, { flatShading: true }), leafB: mat(0x3d7a32, { flatShading: true }),
-      bird: mat(0x2b2b2b)
+      bird: mat(0x2b2b2b),
+      wallE: mat(0xe9d28c), roofD: mat(0x5b3a24, { roughness: 0.6 }), fenceB: mat(0xc9b28a, { roughness: 1 }),
+      gateA: mat(0x2c4a3e, { roughness: 0.5, metalness: 0.5 }), gateB: mat(0x6b3f1f, { roughness: 0.7 }), gateC: mat(0x1f2f4a, { roughness: 0.5, metalness: 0.5 }),
+      plinth: mat(0x9aa0a3), door: mat(0x7a4a24, { roughness: 0.7 }), chimney: mat(0x8a5a40),
+      vine: mat(0x5d9a3c, { flatShading: true }), wood: mat(0x9a6a3a), textile: mat(0xb23a48), tandir: mat(0xc9a27a),
+      bed: mat(0x6b4f35, { roughness: 1 }), leafC: mat(0x6aa84a, { flatShading: true }), paver: mat(0xb9b2a6),
+      asphalt: mat(0x55585c, { roughness: 0.95 }), sidewalk: mat(0xc4c0b8), mark: mat(0xf2f2f2),
+      smoke: mat(0xdedede, { transparent: true, opacity: 0.55, roughness: 1, depthWrite: false }),
+      dopp: mat(0x1a1a1a), cowM: mat(0x7a5236), cowSpot: mat(0xf0ece4),
+      atlas: [mat(0xc2185b, { roughness: 0.5 }), mat(0x6a1b9a, { roughness: 0.5 }), mat(0x00838f, { roughness: 0.5 }), mat(0xe65100, { roughness: 0.5 })],
+      romol: [mat(0xf5f5f5), mat(0xfbc02d), mat(0xd81b60), mat(0x1e88e5)],
+      chapan: mat(0x253a6e, { roughness: 0.7 }), beard: mat(0xe8e8e8), hair: mat(0x2a1d14),
+      cowB: mat(0x2b2522), cowR: mat(0xa0522d), udder: mat(0xe8a5a0), horn: mat(0xe6dcc5),
+      wool: mat(0xefe6d2, { flatShading: true, roughness: 1 }), woolDark: mat(0x8a7560, { flatShading: true, roughness: 1 }), sheepFace: mat(0x3a2e28),
+      henW: mat(0xf5f2ea), henB: mat(0xa0522d), comb: mat(0xd32f2f), beak: mat(0xf2b134),
+      dog: mat(0xc49a6c), dogDark: mat(0x5a3d26), donkey: mat(0x8b8580),
+      melon: mat(0xe6c35c, { roughness: 0.6 }), wmelon: mat(0x2f6b2f, { roughness: 0.5 }),
+      carCols: [mat(0xf4f4f4, { roughness: 0.25, metalness: 0.4 }), mat(0xc0c4c8, { roughness: 0.25, metalness: 0.6 }), mat(0xf4f4f4, { roughness: 0.25, metalness: 0.4 }), mat(0x1c1c1c, { roughness: 0.25, metalness: 0.5 }), mat(0x7a1c24, { roughness: 0.25, metalness: 0.5 }), mat(0x1f3e73, { roughness: 0.25, metalness: 0.5 })],
+      bumper: mat(0x2a2a2a, { roughness: 0.6 }), hub: mat(0xb8bcc0, { metalness: 0.7, roughness: 0.3 }), tail: mat(0xb71c1c, { emissive: 0x000000 })
     };
     return E;
   }
@@ -191,6 +209,11 @@
 
   /* ---------------- Ko'cha hayoti ---------------- */
   function car(e, x, z, rotY, ci) {
+    var c2 = car2(e, ['sedan', 'hatch', 'van', 'sedan', 'truck'][ci % 5], ci);
+    c2.position.set(x, 0, z); c2.rotation.y = rotY;
+    return c2;
+  }
+  function carOld(e, x, z, rotY, ci) {
     var g = new THREE.Group();
     var body = e.carBody[ci % e.carBody.length];
     g.add(bx(4.2, 0.75, 1.8, body, 0, 0.65, 0, true));
@@ -209,6 +232,11 @@
     return g;
   }
   function person(e, x, z, rotY, si) {
+    var hm = human(e, { i: si, female: si % 2 === 1, elder: si % 4 === 2 });
+    hm.position.set(x, 0, z); hm.rotation.y = rotY;
+    return hm;
+  }
+  function personOld(e, x, z, rotY, si) {
     var g = new THREE.Group();
     var legs = bx(0.34, 0.85, 0.22, e.pants, 0, 0.43, 0, true);
     var body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.72, 8), e.shirt[si % e.shirt.length]);
@@ -290,6 +318,7 @@
     e.bulb.emissive.setHex(glow > 0.3 ? 0xffd68a : 0x000000);
     e.bulb.emissiveIntensity = glow > 0.3 ? 1.6 : 0;
     e.win.emissive.setHex(glow > 0.3 ? 0xffc46b : 0x000000);
+    e.tail.emissive.setHex(glow > 0.3 ? 0xff2020 : 0x000000); e.tail.emissiveIntensity = glow;
     e.win.emissiveIntensity = glow * 0.8;
     e.cloud.color.setHex(glow > 0.6 ? 0x5a6680 : (glow > 0.2 ? 0xffd2b0 : 0xffffff));
     e.cloud.emissiveIntensity = glow > 0.6 ? 0.02 : 0.15;
@@ -303,8 +332,728 @@
     return t;
   }
 
+  /* ==================================================================
+     JONLI MAVJUDOTLAR (Blender uslubidagi low-poly): odamlar, sigir, qo'y,
+     tovuq, it, eshak arava, mashinalar. Hammasi harakatlanadi.
+  ================================================================== */
+  var GC = {};
+  function G(key, fn) { return GC[key] || (GC[key] = fn()); }
+  function M2(geo, m, x, y, z, cast) {
+    var o = new THREE.Mesh(geo, m);
+    o.position.set(x || 0, y || 0, z || 0);
+    o.castShadow = cast !== false; o.receiveShadow = false;
+    return o;
+  }
+  function sphereG(key, r, sx, sy, sz, ws, hs) {
+    return G(key, function () { var s = new THREE.SphereGeometry(r, ws || 12, hs || 9); s.scale(sx, sy, sz); return s; });
+  }
+  function limb(geo, m, x, y, z, len) {
+    var p = new THREE.Group();
+    p.position.set(x, y, z);
+    p.add(M2(geo, m, 0, -len / 2, 0));
+    return p;
+  }
+
+  /* ---- Odamlar ---- */
+  function human(e, o) {
+    o = o || {};
+    var s = o.kid ? 0.62 : 1, i = o.i || 0;
+    var g = new THREE.Group();
+    var g2 = new THREE.Group(); g2.scale.set(s, s, s); g.add(g2);
+    var shirt = e.shirt[i % e.shirt.length];
+    var legG = G('hLeg', function () { return new THREE.CylinderGeometry(0.075, 0.065, 0.88, 7); });
+    var legL = limb(legG, e.pants, -0.1, 0.9, 0, 0.88), legR = limb(legG, e.pants, 0.1, 0.9, 0, 0.88);
+    g2.add(legL, legR);
+    [legL, legR].forEach(function (l) { l.add(M2(G('shoe', function () { return new THREE.BoxGeometry(0.13, 0.08, 0.24); }), e.tyre, 0, -0.86, 0.04)); });
+    if (o.female) {
+      g2.add(M2(G('dress', function () { return new THREE.CylinderGeometry(0.2, 0.42, 1.1, 10); }), e.atlas[i % e.atlas.length], 0, 0.95, 0));
+      g2.add(M2(G('torsoF', function () { return new THREE.CylinderGeometry(0.17, 0.2, 0.5, 10); }), e.atlas[i % e.atlas.length], 0, 1.38, 0));
+    } else if (o.elder) {
+      g2.add(M2(G('chapan', function () { return new THREE.CylinderGeometry(0.22, 0.36, 1.1, 10); }), e.chapan, 0, 1.0, 0));
+      g2.add(M2(G('belbog', function () { return new THREE.CylinderGeometry(0.235, 0.24, 0.08, 10); }), e.textile, 0, 1.2, 0, false));
+    } else {
+      g2.add(M2(G('torso', function () { return new THREE.CylinderGeometry(0.19, 0.22, 0.64, 10); }), shirt, 0, 1.23, 0));
+    }
+    var armG = G('hArm', function () { return new THREE.CylinderGeometry(0.058, 0.05, 0.6, 6); });
+    var armMat = o.female ? e.atlas[i % e.atlas.length] : (o.elder ? e.chapan : shirt);
+    var armL = limb(armG, armMat, -0.25, 1.5, 0, 0.6), armR = limb(armG, armMat, 0.25, 1.5, 0, 0.6);
+    var handG = sphereG('hand', 0.055, 1, 1, 1, 6, 5);
+    armL.add(M2(handG, e.skin, 0, -0.63, 0, false)); armR.add(M2(handG, e.skin, 0, -0.63, 0, false));
+    armL.rotation.z = 0.08; armR.rotation.z = -0.08;
+    g2.add(armL, armR);
+    g2.add(M2(sphereG('neck', 0.06, 1, 1.4, 1, 6, 4), e.skin, 0, 1.6, 0, false));
+    var head = M2(sphereG('head', 0.135, 1, 1.12, 1, 12, 10), e.skin, 0, 1.75, 0);
+    g2.add(head);
+    if (o.female) {
+      g2.add(M2(sphereG('romol', 0.155, 1, 1.05, 1.08, 12, 9), e.romol[i % e.romol.length], 0, 1.78, -0.025));
+    } else {
+      if (o.elder || i % 3 === 0) {
+        g2.add(M2(G('doppi', function () { return new THREE.CylinderGeometry(0.125, 0.14, 0.1, 4); }), e.dopp, 0, 1.9, 0, false));
+        if (o.elder) g2.add(M2(sphereG('beard', 0.1, 1, 0.9, 0.7, 8, 6), e.beard, 0, 1.66, 0.08, false));
+      } else {
+        g2.add(M2(sphereG('hair', 0.142, 1, 0.75, 1.02, 10, 6), e.hair, 0, 1.81, -0.01, false));
+      }
+    }
+    if (o.stick) {
+      var st = M2(G('stick', function () { return new THREE.CylinderGeometry(0.025, 0.025, 1.7, 5); }), e.trunk, 0.0, -0.4, 0.12, false);
+      armR.add(st);
+    }
+    g.userData = { legs: [legL, legR], arms: [armL, armR], kind: 'human', s: s };
+    return g;
+  }
+  function walkPose(h, ph, amp) {
+    var u = h.userData, sw = Math.sin(ph) * amp;
+    u.legs[0].rotation.x = sw; u.legs[1].rotation.x = -sw;
+    u.arms[0].rotation.x = -sw * 0.8; u.arms[1].rotation.x = sw * 0.8;
+  }
+
+  /* ---- Hayvonlar (oldinga +X) ---- */
+  function cowModel(e, v) {
+    var g = new THREE.Group();
+    var col = [e.cowM, e.cowB, e.cowR][v % 3];
+    g.add(M2(sphereG('cowBody', 0.5, 1.75, 0.82, 0.78, 16, 12), col, 0, 1.08, 0));
+    if (v % 3 !== 1) {
+      g.add(M2(sphereG('spotA', 0.26, 1.2, 0.9, 0.5, 8, 6), e.cowSpot, 0.2, 1.18, 0.27, false));
+      g.add(M2(sphereG('spotB', 0.22, 1, 0.8, 0.5, 8, 6), e.cowSpot, -0.45, 1.0, -0.27, false));
+    }
+    g.add(M2(sphereG('udder', 0.15, 1, 0.8, 1, 8, 6), e.udder, -0.3, 0.7, 0, false));
+    var neck = new THREE.Group(); neck.position.set(0.72, 1.25, 0);
+    neck.add(M2(sphereG('cowNeck', 0.22, 1.4, 1, 0.9, 10, 8), col, 0.12, -0.02, 0));
+    var head = new THREE.Group(); head.position.set(0.38, -0.05, 0); neck.add(head);
+    head.add(M2(sphereG('cowHead', 0.2, 1.35, 1.05, 0.9, 12, 9), col, 0, 0, 0));
+    head.add(M2(sphereG('muzzle', 0.13, 1, 0.8, 1.15, 10, 8), e.udder, 0.22, -0.08, 0, false));
+    var hornG = G('horn', function () { return new THREE.ConeGeometry(0.035, 0.2, 6); });
+    [-1, 1].forEach(function (sd) {
+      var hn = M2(hornG, e.horn, -0.02, 0.2, sd * 0.13, false); hn.rotation.x = sd * 0.6; head.add(hn);
+      var ear = M2(sphereG('ear', 0.08, 0.6, 0.35, 1, 6, 5), col, -0.06, 0.1, sd * 0.22, false); head.add(ear);
+      head.add(M2(sphereG('eye', 0.025, 1, 1, 1, 5, 4), e.tyre, 0.1, 0.06, sd * 0.15, false));
+    });
+    g.add(neck);
+    var legG = G('cowLeg', function () { return new THREE.CylinderGeometry(0.085, 0.07, 0.78, 7); });
+    var legs = [];
+    [[0.5, 0.2], [0.5, -0.2], [-0.5, 0.2], [-0.5, -0.2]].forEach(function (p) {
+      var l = limb(legG, col, p[0], 0.8, p[1], 0.78);
+      l.add(M2(G('hoof', function () { return new THREE.CylinderGeometry(0.075, 0.08, 0.08, 7); }), e.tyre, 0, -0.76, 0, false));
+      g.add(l); legs.push(l);
+    });
+    var tail = new THREE.Group(); tail.position.set(-0.86, 1.28, 0);
+    tail.add(M2(G('tail', function () { return new THREE.CylinderGeometry(0.02, 0.02, 0.7, 4); }), col, 0, -0.35, 0, false));
+    tail.add(M2(sphereG('tuft', 0.05, 1, 1.6, 1, 5, 4), e.tyre, 0, -0.72, 0, false));
+    tail.rotation.z = -0.2;
+    g.add(tail);
+    g.userData = { legs: legs, neck: neck, tail: tail, kind: 'cow', speed: 0.7, stride: 4.5 };
+    return g;
+  }
+  function sheepModel(e, v) {
+    var g = new THREE.Group();
+    var wool = v % 4 === 3 ? e.woolDark : e.wool;
+    g.add(M2(G('sheepBody', function () { var s = new THREE.IcosahedronGeometry(0.42, 1); s.scale(1.25, 0.85, 0.85); return s; }), wool, 0, 0.66, 0));
+    g.add(M2(G('woolBall', function () { return new THREE.IcosahedronGeometry(0.2, 0); }), wool, 0.18, 0.92, 0.1, false));
+    g.add(M2(G('woolBall', function () { return new THREE.IcosahedronGeometry(0.2, 0); }), wool, -0.15, 0.93, -0.08, false));
+    g.add(M2(sphereG('fatTail', 0.2, 0.9, 1, 1.2, 8, 6), e.woolDark, -0.52, 0.55, 0, false));   // qurdyuk
+    var neck = new THREE.Group(); neck.position.set(0.42, 0.78, 0);
+    var head = M2(sphereG('sheepHead', 0.14, 1.45, 1, 0.9, 10, 8), e.sheepFace, 0.12, 0, 0);
+    neck.add(head);
+    [-1, 1].forEach(function (sd) {
+      var ear = M2(sphereG('sEar', 0.07, 0.5, 0.35, 1.3, 6, 4), e.sheepFace, 0.02, 0.02, sd * 0.15, false);
+      ear.rotation.x = sd * 0.5; neck.add(ear);
+    });
+    g.add(neck);
+    var legG = G('sheepLeg', function () { return new THREE.CylinderGeometry(0.04, 0.035, 0.48, 5); });
+    var legs = [];
+    [[0.27, 0.13], [0.27, -0.13], [-0.27, 0.13], [-0.27, -0.13]].forEach(function (p) { var l = limb(legG, e.sheepFace, p[0], 0.48, p[1], 0.48); g.add(l); legs.push(l); });
+    g.userData = { legs: legs, neck: neck, kind: 'sheep', speed: 0.8, stride: 7 };
+    return g;
+  }
+  function henModel(e, v) {
+    var g = new THREE.Group();
+    var m = [e.henW, e.henB, e.henW][v % 3];
+    g.add(M2(sphereG('henBody', 0.16, 1.25, 1, 0.95, 10, 8), m, 0, 0.3, 0));
+    var tailC = M2(G('henTail', function () { return new THREE.ConeGeometry(0.08, 0.2, 5); }), m, -0.2, 0.42, 0, false); tailC.rotation.z = 0.7; g.add(tailC);
+    var neck = new THREE.Group(); neck.position.set(0.14, 0.38, 0);
+    neck.add(M2(sphereG('henHead', 0.075, 1, 1, 1, 8, 6), m, 0.03, 0.08, 0, false));
+    neck.add(M2(G('comb', function () { return new THREE.BoxGeometry(0.08, 0.06, 0.02); }), e.comb, 0.03, 0.16, 0, false));
+    var bk = M2(G('beak', function () { return new THREE.ConeGeometry(0.025, 0.07, 4); }), e.beak, 0.11, 0.07, 0, false); bk.rotation.z = -Math.PI / 2; neck.add(bk);
+    g.add(neck);
+    var legG = G('henLeg', function () { return new THREE.CylinderGeometry(0.012, 0.012, 0.18, 4); });
+    var legs = [limb(legG, e.beak, 0, 0.18, 0.05, 0.18), limb(legG, e.beak, 0, 0.18, -0.05, 0.18)];
+    legs.forEach(function (l) { g.add(l); });
+    g.userData = { legs: legs, neck: neck, kind: 'hen', speed: 0.6, stride: 14 };
+    return g;
+  }
+  function dogModel(e) {
+    var g = new THREE.Group();
+    g.add(M2(sphereG('dogBody', 0.22, 1.7, 0.85, 0.8, 10, 8), e.dog, 0, 0.55, 0));
+    var neck = new THREE.Group(); neck.position.set(0.36, 0.7, 0);
+    neck.add(M2(sphereG('dogHead', 0.13, 1.25, 1, 0.95, 10, 8), e.dog, 0.06, 0.03, 0));
+    neck.add(M2(sphereG('dogSnout', 0.07, 1.4, 0.8, 0.9, 8, 6), e.dogDark, 0.2, -0.02, 0, false));
+    [-1, 1].forEach(function (sd) { neck.add(M2(sphereG('dogEar', 0.06, 0.6, 1.2, 0.4, 6, 4), e.dogDark, 0.0, 0.13, sd * 0.08, false)); });
+    g.add(neck);
+    var legG = G('dogLeg', function () { return new THREE.CylinderGeometry(0.045, 0.04, 0.42, 6); });
+    var legs = [];
+    [[0.22, 0.1], [0.22, -0.1], [-0.22, 0.1], [-0.22, -0.1]].forEach(function (p) { var l = limb(legG, e.dog, p[0], 0.45, p[1], 0.42); g.add(l); legs.push(l); });
+    var tail = new THREE.Group(); tail.position.set(-0.36, 0.65, 0);
+    var tm = M2(G('dogTail', function () { return new THREE.CylinderGeometry(0.03, 0.015, 0.32, 5); }), e.dog, 0, 0.14, 0, false);
+    tail.add(tm); tail.rotation.z = 0.6;
+    g.add(tail);
+    g.userData = { legs: legs, neck: neck, tail: tail, kind: 'dog', speed: 1.4, stride: 9 };
+    return g;
+  }
+  function donkeyCart(e) {
+    var g = new THREE.Group();
+    // eshak
+    var d = new THREE.Group();
+    d.add(M2(sphereG('donkBody', 0.38, 1.6, 0.85, 0.75, 12, 9), e.donkey, 0, 0.92, 0));
+    var neck = new THREE.Group(); neck.position.set(0.55, 1.1, 0);
+    var nk = M2(sphereG('donkNeck', 0.16, 1.6, 0.9, 0.9, 8, 6), e.donkey, 0.12, 0.12, 0); nk.rotation.z = 0.8; neck.add(nk);
+    neck.add(M2(sphereG('donkHead', 0.15, 1.7, 1, 0.9, 10, 8), e.donkey, 0.35, 0.28, 0));
+    neck.add(M2(sphereG('donkMuz', 0.09, 1, 0.9, 1.1, 8, 6), e.cowSpot, 0.55, 0.22, 0, false));
+    [-1, 1].forEach(function (sd) { var ear = M2(sphereG('donkEar', 0.05, 0.6, 3.2, 0.9, 6, 4), e.donkey, 0.25, 0.55, sd * 0.07, false); ear.rotation.x = sd * 0.25; neck.add(ear); });
+    d.add(neck);
+    var legG = G('donkLeg', function () { return new THREE.CylinderGeometry(0.06, 0.05, 0.68, 6); });
+    var legs = [];
+    [[0.36, 0.15], [0.36, -0.15], [-0.36, 0.15], [-0.36, -0.15]].forEach(function (p) { var l = limb(legG, e.donkey, p[0], 0.7, p[1], 0.68); d.add(l); legs.push(l); });
+    d.position.x = 1.9;
+    g.add(d);
+    // arava
+    g.add(bx(1.8, 0.12, 1.3, e.wood, -0.2, 0.75, 0, true));
+    g.add(bx(1.8, 0.3, 0.06, e.wood, -0.2, 0.95, 0.62, true), bx(1.8, 0.3, 0.06, e.wood, -0.2, 0.95, -0.62, true));
+    g.add(bx(1.6, 0.05, 0.05, e.wood, 1.1, 0.8, 0.45, false), bx(1.6, 0.05, 0.05, e.wood, 1.1, 0.8, -0.45, false));
+    var wheels = [];
+    [-1, 1].forEach(function (sd) {
+      var wp = new THREE.Group(); wp.position.set(-0.2, 0.5, sd * 0.75);
+      var wm = M2(G('cartWheel', function () { return new THREE.TorusGeometry(0.42, 0.05, 6, 14); }), e.wood, 0, 0, 0);
+      wp.add(wm);
+      wp.add(bx(0.06, 0.8, 0.04, e.wood, 0, 0, 0, false), bx(0.8, 0.06, 0.04, e.wood, 0, 0, 0, false));
+      g.add(wp); wheels.push(wp);
+    });
+    // yuk: qovun va tarvuz
+    for (var i = 0; i < 7; i++) {
+      g.add(M2(sphereG(i % 2 ? 'melon' : 'wmelon', i % 2 ? 0.17 : 0.2, i % 2 ? 1.3 : 1, 1, 1, 8, 6), i % 2 ? e.melon : e.wmelon, -0.75 + (i % 4) * 0.32, 0.98 + Math.floor(i / 4) * 0.16, (i % 3 - 1) * 0.35, false));
+    }
+    // aravakash
+    var drv = human(e, { elder: true, i: 1 });
+    drv.position.set(0.5, 0.35, 0.2); drv.rotation.y = Math.PI / 2;
+    drv.userData.legs.forEach(function (l) { l.rotation.x = -1.4; });
+    g.add(drv);
+    g.userData = { legs: legs, wheels: wheels, kind: 'cart', speed: 1.7, stride: 6, neck: neck };
+    return g;
+  }
+
+  /* ---- Mashinalar (oldinga +X) ---- */
+  function taper(geo, kx, kz) {
+    var p = geo.attributes.position;
+    for (var i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * kx); p.setZ(i, p.getZ(i) * kz); }
+    p.needsUpdate = true; geo.computeVertexNormals();
+    return geo;
+  }
+  function car2(e, type, ci) {
+    var g = new THREE.Group();
+    var body = e.carCols[ci % e.carCols.length];
+    var L = type === 'hatch' ? 3.7 : (type === 'van' ? 3.6 : (type === 'truck' ? 4.8 : 4.4)), Wd = 1.72;
+    var chassisH = type === 'van' ? 1.3 : 0.62;
+    g.add(M2(G('carLow' + type, function () { var b = new THREE.BoxGeometry(L, chassisH, Wd); return b; }), body, 0, 0.36 + chassisH / 2, 0));
+    if (type === 'van') {
+      g.add(M2(G('vanGlass', function () { return new THREE.BoxGeometry(L * 0.98, 0.5, Wd + 0.02); }), e.carGlass, 0, 1.38, 0, false));
+      g.add(M2(G('vanTop', function () { return new THREE.BoxGeometry(L, 0.14, Wd); }), body, 0, 1.68, 0));
+      var ws = M2(G('vanWs', function () { return new THREE.BoxGeometry(0.06, 0.6, Wd * 0.9); }), e.carGlass, L / 2 + 0.01, 1.32, 0, false); g.add(ws);
+    } else if (type === 'truck') {
+      g.add(M2(G('truckCab', function () { return taper(new THREE.BoxGeometry(1.5, 0.75, Wd), 0.85, 0.95); }), e.carGlass, 1.35, 1.35, 0));
+      g.add(M2(G('truckCabTop', function () { return new THREE.BoxGeometry(1.3, 0.1, Wd * 0.94); }), body, 1.3, 1.76, 0));
+      g.add(bx(2.6, 0.5, 0.06, body, -0.9, 1.25, Wd / 2, true), bx(2.6, 0.5, 0.06, body, -0.9, 1.25, -Wd / 2, true), bx(0.06, 0.5, Wd, body, -2.2, 1.25, 0, true));
+      for (var k = 0; k < 10; k++) g.add(M2(sphereG('wmelon', 0.2, 1, 1, 1, 8, 6), k % 3 ? e.wmelon : e.melon, -1.9 + (k % 5) * 0.5, 1.2 + Math.floor(k / 5) * 0.2, (k % 2 ? 0.35 : -0.35), false));
+    } else {
+      var cabL = type === 'hatch' ? 2.3 : 2.3, cabX = type === 'hatch' ? -0.35 : -0.15;
+      g.add(M2(G('cab' + type, function () { return taper(new THREE.BoxGeometry(cabL, 0.62, Wd * 0.94), 0.72, 0.9); }), e.carGlass, cabX, 1.28, 0));
+      g.add(M2(G('roof' + type, function () { return new THREE.BoxGeometry(cabL * 0.7, 0.07, Wd * 0.84); }), body, cabX, 1.6, 0));
+      // eshik chiziqlari
+      g.add(bx(0.03, 0.5, Wd + 0.01, e.tyre, cabX + 0.1, 0.75, 0, false));
+    }
+    // bamperlar, faralar
+    g.add(bx(0.12, 0.2, Wd + 0.04, e.bumper, L / 2, 0.45, 0, false), bx(0.12, 0.2, Wd + 0.04, e.bumper, -L / 2, 0.45, 0, false));
+    g.add(bx(0.05, 0.14, 0.36, e.bulb, L / 2 + 0.03, 0.72, Wd / 2 - 0.3, false), bx(0.05, 0.14, 0.36, e.bulb, L / 2 + 0.03, 0.72, -Wd / 2 + 0.3, false));
+    g.add(bx(0.05, 0.12, 0.3, e.tail, -L / 2 - 0.03, 0.75, Wd / 2 - 0.28, false), bx(0.05, 0.12, 0.3, e.tail, -L / 2 - 0.03, 0.75, -Wd / 2 + 0.28, false));
+    var wheels = [];
+    var wx = L / 2 - 0.75;
+    [[wx, 1], [wx, -1], [-wx, 1], [-wx, -1]].forEach(function (p) {
+      var wp = new THREE.Group(); wp.position.set(p[0], 0.34, p[1] * (Wd / 2 - 0.05));
+      var t = M2(G('tyre', function () { var c = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 14); c.rotateX(Math.PI / 2); return c; }), e.tyre, 0, 0, 0);
+      var hub = M2(G('hub', function () { var c = new THREE.CylinderGeometry(0.19, 0.19, 0.26, 8); c.rotateX(Math.PI / 2); return c; }), e.hub, 0, 0, 0, false);
+      wp.add(t, hub);
+      g.add(wp); wheels.push(wp);
+    });
+    g.userData = { wheels: wheels, kind: 'car' };
+    return g;
+  }
+
+  /* ---- Harakat: yaylov/sayr (uy hayvonlari o'z joyida aylanadi) ---- */
+  function wanderInit(a, home, R, rnd) {
+    a.position.copy(home);
+    var u = a.userData;
+    u.home = home.clone(); u.R = R; u.mode = 'graze'; u.timer = 1 + rnd() * 4; u.target = home.clone(); u.ph = rnd() * 6; u.rnd = rnd;
+    a.rotation.y = rnd() * 6.28;
+  }
+  function wanderStep(a, dt, time) {
+    var u = a.userData;
+    u.timer -= dt;
+    if (u.timer <= 0) {
+      var r = Math.random();
+      if (u.mode === 'walk' || r < 0.45) {
+        u.mode = r < 0.6 ? 'graze' : 'look';
+        u.timer = 2 + Math.random() * 4;
+      } else {
+        u.mode = 'walk';
+        var ang = Math.random() * 6.28, rr = Math.random() * u.R;
+        u.target.set(u.home.x + Math.cos(ang) * rr, 0, u.home.z + Math.sin(ang) * rr);
+        u.timer = 6;
+      }
+    }
+    var legsAmp = 0;
+    if (u.mode === 'walk') {
+      var dx = u.target.x - a.position.x, dz = u.target.z - a.position.z, dist = Math.hypot(dx, dz);
+      if (dist < 0.15) { u.mode = 'graze'; u.timer = 2 + Math.random() * 3; }
+      else {
+        var want = Math.atan2(-dz, dx);
+        var cur = a.rotation.y, dd = ((want - cur + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        a.rotation.y = cur + Math.max(-2 * dt, Math.min(2 * dt, dd));
+        var sp = u.speed * dt * (Math.abs(dd) > 0.8 ? 0.3 : 1);
+        a.position.x += Math.cos(a.rotation.y) * sp;
+        a.position.z -= Math.sin(a.rotation.y) * sp;
+        legsAmp = 0.45;
+      }
+    }
+    var ph = time * u.stride + u.ph;
+    if (u.legs) u.legs.forEach(function (l, i) { l.rotation.z = Math.sin(ph + (i === 0 || i === 3 ? 0 : Math.PI)) * legsAmp; });
+    if (u.neck) {
+      var tgt = u.mode === 'graze' ? (u.kind === 'hen' ? -0.9 * Math.max(0, Math.sin(time * 6 + u.ph)) : -0.85) : (u.mode === 'look' ? 0.15 * Math.sin(time * 0.8 + u.ph) : 0);
+      if (u.kind === 'hen' || u.kind === 'sheep' || u.kind === 'dog') u.neck.rotation.z += (tgt - u.neck.rotation.z) * Math.min(1, dt * 5);
+      else u.neck.rotation.z += (tgt * 0.8 - u.neck.rotation.z) * Math.min(1, dt * 2);
+      if (u.mode === 'look') u.neck.rotation.y = Math.sin(time * 0.6 + u.ph) * 0.4;
+    }
+    if (u.tail) u.tail.rotation.x = Math.sin(time * (u.kind === 'dog' ? 12 : 1.5) + u.ph) * (u.kind === 'dog' ? 0.6 : 0.25);
+  }
+
+  /* ==================================================================
+     MAHALLA: atrofdagi qo'shni hovlilar (ko'chalar bo'ylab qatorlar)
+     Statik qismlar material bo'yicha birlashtiriladi (telefon uchun tez).
+  ================================================================== */
+  function mergeStatic(group) {
+    group.updateMatrixWorld(true);
+    var buckets = [];
+    function bucket(m) {
+      for (var i = 0; i < buckets.length; i++) if (buckets[i].m === m) return buckets[i];
+      var b = { m: m, pos: [], nor: [], uv: [], cast: false };
+      buckets.push(b); return b;
+    }
+    group.traverse(function (o) {
+      if (!o.isMesh) return;
+      var g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.applyMatrix4(o.matrixWorld);
+      var b = bucket(o.material);
+      var p = g.attributes.position.array, n = g.attributes.normal ? g.attributes.normal.array : null, u = g.attributes.uv ? g.attributes.uv.array : null;
+      var cnt = p.length / 3;
+      for (var i = 0; i < p.length; i++) b.pos.push(p[i]);
+      for (var j = 0; j < cnt * 3; j++) b.nor.push(n ? n[j] : 0);
+      for (var k = 0; k < cnt * 2; k++) b.uv.push(u ? u[k] : 0);
+      if (o.castShadow) b.cast = true;
+      g.dispose();
+    });
+    var out = new THREE.Group();
+    out.name = 'mahallaStatic';
+    buckets.forEach(function (b) {
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+      geo.computeBoundingSphere();
+      var m = new THREE.Mesh(geo, b.m);
+      m.castShadow = b.cast; m.receiveShadow = true;
+      out.add(m);
+    });
+    // asl geometriyalarni bo'shatamiz
+    group.traverse(function (o) { if (o.isMesh) o.geometry.dispose(); });
+    return out;
+  }
+
+  function gableGeo(w, h, d) {
+    var sh = new THREE.Shape();
+    sh.moveTo(-d / 2, 0); sh.lineTo(d / 2, 0); sh.lineTo(0, h); sh.lineTo(-d / 2, 0);
+    var g = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: false });
+    g.rotateY(Math.PI / 2); g.translate(-w / 2, 0, 0);
+    return g;
+  }
+  function hipGeo(w, h, d) {
+    var g = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1);
+    g.rotateY(Math.PI / 4);
+    g.scale(w, h, d);
+    g.translate(0, h / 2, 0);
+    return g;
+  }
+  function mesh(geo, m, x, y, z, ry, cast) {
+    var o = new THREE.Mesh(geo, m);
+    o.position.set(x, y, z);
+    if (ry) o.rotation.y = ry;
+    o.castShadow = cast !== false;
+    return o;
+  }
+
+  /* Bitta qo'shni hovli: lokal koordinatada ko'cha +Z tomonda (z = dd/2) */
+  function neighborPlot(e, w, dd, rnd, opt, dyn) {
+    var g = new THREE.Group();
+    var walls = [e.wallA, e.wallB, e.wallC, e.wallD, e.wallE][Math.floor(rnd() * 5)];
+    var roofM = [e.roofA, e.roofB, e.roofC, e.roofB, e.roofD][Math.floor(rnd() * 5)];
+    // devorlar (old devor darvoza bilan, chap yon, orqa)
+    var fh = 2.0 + rnd() * 0.4, gw = 3.2, gx = w / 2 - 2.2 - gw / 2;
+    var fm = rnd() < 0.5 ? e.fence : e.fenceB;
+    g.add(bx(gx - gw / 2 + w / 2, fh, 0.25, fm, (-w / 2 + gx - gw / 2) / 2, fh / 2, dd / 2, true));
+    g.add(bx(w / 2 - gx - gw / 2, fh, 0.25, fm, (gx + gw / 2 + w / 2) / 2, fh / 2, dd / 2, true));
+    g.add(bx(gw, fh - 0.1, 0.08, [e.gateA, e.gateB, e.gateC][Math.floor(rnd() * 3)], gx, (fh - 0.1) / 2, dd / 2 + 0.06, true));
+    if (opt.left) g.add(bx(0.22, fh * 0.95, dd, fm, -w / 2, fh * 0.475, 0, true));
+    if (opt.right) g.add(bx(0.22, fh * 0.95, dd, fm, w / 2, fh * 0.475, 0, true));
+    if (opt.back) g.add(bx(w, fh * 0.95, 0.22, fm, 0, fh * 0.475, -dd / 2, true));
+    // uy: ko'cha tomonida, ayvoni hovliga qaragan
+    var hw = Math.min(w - 3.5, 9 + rnd() * 8), hd = 5.6 + rnd() * 1.6, H = 3.0 + rnd() * 0.3;
+    var setback = 1.5 + rnd() * 3, hx = -w / 2 + 1.2 + hw / 2 + rnd() * Math.max(0, w - hw - 6) * 0.3;
+    var hz = dd / 2 - setback - hd / 2;
+    g.add(bx(hw + 0.1, 0.5, hd + 0.1, e.plinth, hx, 0.25, hz, false));
+    g.add(bx(hw, H, hd, walls, hx, 0.5 + H / 2, hz, true));
+    var shape = rnd();
+    var ov = 0.5, rh = (hd / 2 + ov) * 0.47;
+    var roof = shape < 0.55 ? hipGeo(hw + 2 * ov, rh, hd + 2 * ov) : gableGeo(hw + 2 * ov, rh, hd + 2 * ov);
+    g.add(mesh(roof, roofM, hx, 0.5 + H, hz));
+    if (shape >= 0.55) {
+      // fronton uchburchaklari
+      var fr = gableGeo(0.05, rh * 0.92, hd);
+      g.add(mesh(fr, walls, hx - hw / 2 + 0.02, 0.5 + H, hz, 0, false));
+      g.add(mesh(fr, walls, hx + hw / 2 - 0.02, 0.5 + H, hz, 0, false));
+    }
+    // qanot (P/G shakl) ba'zan
+    var wing = rnd() < 0.35 && hw > 11;
+    var ayD = 2.4 + rnd() * 0.6;
+    if (wing) {
+      var ww = 4.2;
+      g.add(bx(ww, H, ayD + 0.1, walls, hx - hw / 2 + ww / 2, 0.5 + H / 2, hz - hd / 2 - ayD / 2, true));
+      g.add(mesh(hipGeo(ww + 1, (ww / 2 + 0.5) * 0.47, ayD + hd * 0.6), roofM, hx - hw / 2 + ww / 2, 0.52 + H, hz - hd / 2 - ayD / 2 + hd * 0.2));
+    }
+    // derazalar: ko'cha va hovli tomonda
+    var nW = Math.max(2, Math.floor(hw / 3.2));
+    for (var i = 0; i < nW; i++) {
+      var wx = hx - hw / 2 + (hw / (nW + 1)) * (i + 1);
+      g.add(bx(1.1, 1.35, 0.08, e.win, wx, 2.0, hz + hd / 2 + 0.04, false));
+      g.add(bx(1.0, 1.35, 0.08, e.win, wx + 0.9, 2.0, hz - hd / 2 - 0.04, false));
+      if (i % 2 === 0) g.add(bx(0.9, 2.1, 0.08, e.door, wx - 0.6, 1.55, hz - hd / 2 - 0.05, false));
+    }
+    // ayvon: supa, ustunlar, qiya tom
+    var ax0 = wing ? hx - hw / 2 + 4.2 : hx - hw / 2, ax1 = hx + hw / 2, aw = ax1 - ax0, az = hz - hd / 2 - ayD / 2;
+    g.add(bx(aw, 0.45, ayD, e.plinth, (ax0 + ax1) / 2, 0.22, az, false));
+    var nc = Math.max(3, Math.round(aw / 2.6) + 1);
+    for (var c = 0; c < nc; c++) g.add(bx(0.2, H, 0.2, e.trunk, ax0 + 0.2 + (aw - 0.4) * c / (nc - 1), 0.45 + H / 2, az - ayD / 2 + 0.2, true));
+    var ar = bx(aw + 0.4, 0.08, ayD + 0.6, roofM, (ax0 + ax1) / 2, 0.5 + H + 0.2, az, true);
+    ar.rotation.x = -0.12; g.add(ar);
+    // mo'ri (tutun chiqadigan)
+    var chx = hx + hw * 0.25, chz = hz + 0.5, chy = 0.5 + H + rh * 0.6;
+    g.add(bx(0.45, 1.4, 0.45, e.chimney, chx, chy, chz, true));
+    // hovli: daraxtlar, ishkom, tandir, so'ri, molxona, tomorqa
+    var yz0 = -dd / 2 + 1.5, yz1 = az - ayD / 2 - 1;
+    var nt = 2 + Math.floor(rnd() * 4);
+    for (var t = 0; t < nt; t++) {
+      var tx = -w / 2 + 1.5 + rnd() * (w - 3), tz = yz0 + rnd() * Math.max(1, yz1 - yz0);
+      if (rnd() < 0.3) {
+        // terak
+        g.add(mesh(new THREE.CylinderGeometry(0.12, 0.2, 3, 5), e.trunk, tx, 1.5, tz));
+        g.add(mesh(new THREE.ConeGeometry(1.0, 8 + rnd() * 3, 6), e.leafB, tx, 6.5, tz));
+      } else {
+        var s = 0.8 + rnd() * 0.6;
+        g.add(mesh(new THREE.CylinderGeometry(0.12 * s, 0.18 * s, 1.8 * s, 5), e.trunk, tx, 0.9 * s, tz));
+        g.add(mesh(new THREE.IcosahedronGeometry(1.4 * s, 0), rnd() < 0.5 ? e.leaf : e.leafC, tx, 2.6 * s, tz));
+      }
+    }
+    if (rnd() < 0.6) {
+      var iw = Math.min(6, aw * 0.6), id = 3.5, iz = az - ayD / 2 - id / 2 - 0.6;
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (p) { g.add(bx(0.1, 2.5, 0.1, e.trunk, hx + p[0] * iw / 2, 1.25, iz + p[1] * id / 2, false)); });
+      g.add(bx(iw + 0.6, 0.25, id + 0.6, e.vine, hx, 2.6, iz, true));
+      g.add(bx(2.0, 0.45, 1.6, e.wood, hx, 0.3, iz, true));            // so'ri
+      g.add(bx(1.8, 0.06, 1.4, e.textile, hx, 0.56, iz, false));
+    }
+    if (rnd() < 0.55) g.add(mesh(new THREE.CylinderGeometry(0.45, 0.6, 1.0, 10), e.tandir, -w / 2 + 1.4, 0.5, yz1 - 0.5));
+    if (rnd() < 0.5) {
+      // molxona / ombor orqada
+      var bw = 4 + rnd() * 3, bd = 3.2;
+      g.add(bx(bw, 2.4, bd, walls, -w / 2 + 0.4 + bw / 2, 1.2, -dd / 2 + 0.4 + bd / 2, true));
+      var br = bx(bw + 0.4, 0.08, bd + 0.5, e.roofB, -w / 2 + 0.4 + bw / 2, 2.5, -dd / 2 + 0.4 + bd / 2, true);
+      br.rotation.x = 0.1; g.add(br);
+    }
+    // tomorqa egatlari
+    var gx0 = w / 2 - 1 - Math.min(6, w * 0.35), gz = -dd / 2 + 2.6;
+    for (var r = 0; r < 4; r++) g.add(bx(Math.min(6, w * 0.35), 0.18, 0.45, r % 2 ? e.bed : e.leafC, gx0 + Math.min(6, w * 0.35) / 2, 0.09, gz + r * 0.9, false));
+    if (rnd() < 0.35) g.add(bx(1.2, 0.05, 4.2, e.paver, gx, 0.03, dd / 2 - 2.2, false));
+    // dinamik: tutun, kir yoyilgan arqon, bolalar, sigir, mashina
+    var dg = [];
+    if (rnd() < 0.45) dg.push({ type: 'smoke', x: chx, y: chy + 0.8, z: chz });
+    if (rnd() < 0.4) dg.push({ type: 'laundry', x: hx + rnd() * 2, z: yz1 - 0.8, w: 3.2 });
+    if (rnd() < 0.4) dg.push({ type: 'kids', x: hx - 1 + rnd() * 2, z: (yz0 + yz1) / 2, n: 1 + Math.floor(rnd() * 2) });
+    if (rnd() < 0.35) dg.push({ type: 'cow', x: -w / 2 + 3, z: -dd / 2 + 6, n: 1 + Math.floor(rnd() * 2) });
+    if (rnd() < 0.35) dg.push({ type: 'sheep', x: w / 2 - 4, z: -dd / 2 + 6, n: 2 + Math.floor(rnd() * 4) });
+    if (rnd() < 0.5) dg.push({ type: 'hens', x: -w / 2 + 3 + rnd() * 3, z: (yz0 + yz1) / 2, n: 3 + Math.floor(rnd() * 4) });
+    if (rnd() < 0.3) dg.push({ type: 'dog', x: gx - 2, z: dd / 2 - 3 });
+    if (rnd() < 0.3) dg.push({ type: 'car', x: gx, z: dd / 2 - 3.5 });
+    if (rnd() < 0.5) dg.push({ type: 'adult', x: hx - hw / 4, z: az - 0.3 });
+    return { g: g, dyn: dg };
+  }
+
+  function person2(e, si, scale) {
+    var g = new THREE.Group();
+    var s = scale || 1;
+    var legL = bx(0.15 * s, 0.85 * s, 0.18 * s, e.pants, -0.09 * s, 0.43 * s, 0, true);
+    var legR = bx(0.15 * s, 0.85 * s, 0.18 * s, e.pants, 0.09 * s, 0.43 * s, 0, true);
+    var body = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * s, 0.24 * s, 0.72 * s, 8), e.shirt[si % e.shirt.length]);
+    body.position.y = 1.22 * s; body.castShadow = true;
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.15 * s, 10, 8), e.skin);
+    head.position.y = 1.73 * s; head.castShadow = true;
+    var cap = new THREE.Mesh(new THREE.CylinderGeometry(0.15 * s, 0.16 * s, 0.1 * s, 8), si % 3 === 0 ? e.dopp : e.pants);
+    cap.position.y = 1.86 * s;
+    g.add(legL, legR, body, head);
+    if (si % 2 === 0) g.add(cap);
+    // oyoqlarni bo'g'imdan aylantirish uchun pivot
+    legL.geometry.translate(0, -0.43 * s, 0); legL.position.y = 0.86 * s;
+    legR.geometry.translate(0, -0.43 * s, 0); legR.position.y = 0.86 * s;
+    g.userData.legs = [legL, legR];
+    return g;
+  }
+  function cow(e) {
+    var g = new THREE.Group();
+    g.add(bx(1.7, 0.8, 0.7, e.cowM, 0, 1.0, 0, true));
+    g.add(bx(0.5, 0.45, 0.4, e.cowM, 1.0, 1.25, 0, true));
+    [[-0.6, -0.25], [-0.6, 0.25], [0.6, -0.25], [0.6, 0.25]].forEach(function (p) { g.add(bx(0.14, 0.6, 0.14, e.cowM, p[0], 0.3, p[1], false)); });
+    g.add(bx(0.4, 0.3, 0.72, e.cowSpot, -0.2, 1.15, 0, false));
+    return g;
+  }
+
+  function buildMahalla(L) {
+    var e = materials();
+    var seed = 1234 + Math.round(L.W * 7 + L.D * 3);
+    function rnd() { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
+    var W = L.W, D = L.D;
+    var stat = new THREE.Group(), dyn = new THREE.Group();
+    dyn.name = 'mahallaLife';
+    var walkers = [], kids = [], smokes = [], laundry = [], cows = [], cars = [], idlers = [], herd = [];
+    var EXT = 150;
+    var zMain = D / 2 + 0.1;                 // asosiy ko'cha (bizning hovli oldi)
+    var zB = zMain + 10.8;                   // ko'chaning narigi tomoni (hovlilar boshlanishi)
+    var depthB = 30, depthC = Math.min(32, Math.max(24, D * 0.9)), depthD = 30;
+    var zC = -D / 2 - depthC;                // orqa qatorning orqa ko'chasi tomoni
+    var zBackSt = zC - 4.6;                  // orqa ko'cha o'qi
+    var zD = zC - 9.2;
+    var crossX = [-(W / 2 + 72), W / 2 + 72];  // ko'ndalang ko'chalar
+    // bir qator hovlilar
+    function row(frontZ, dir, depth, xFrom, xTo, side, back) {
+      var x = xFrom;
+      var step = xTo > xFrom ? 1 : -1;
+      var n = 0;
+      while (Math.abs(x - xFrom) < Math.abs(xTo - xFrom)) {
+        var w = 15 + Math.floor(rnd() * 9);
+        var a0 = Math.min(x, x + step * w), a1 = Math.max(x, x + step * w);
+        var hit = crossX.filter(function (c) { return a1 > c - 4.5 && a0 < c + 4.5; })[0];
+        if (hit !== undefined) { x = hit + step * 4.5; continue; }
+        n++;
+        var cx = x + step * w / 2;
+        var p = neighborPlot(e, w, depth, rnd, { left: !(side && n === 1 && step > 0), right: false, back: back }, dyn);
+        p.g.position.set(cx, 0, frontZ - dir * depth / 2);
+        if (dir < 0) p.g.rotation.y = Math.PI;
+        stat.add(p.g);
+        p.dyn.forEach(function (d) {
+          var v = new THREE.Vector3(d.x, d.y || 0, d.z).applyEuler(p.g.rotation).add(p.g.position);
+          var ry = p.g.rotation.y;
+          if (d.type === 'smoke') {
+            for (var k = 0; k < 3; k++) {
+              var pf = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 0), e.smoke);
+              pf.userData = { base: v.clone(), ph: k / 3 + rnd() * 0.1 };
+              dyn.add(pf); smokes.push(pf);
+            }
+          } else if (d.type === 'laundry') {
+            var lg = new THREE.Group();
+            lg.add(bx(0.05, 1.9, 0.05, e.trunk, -d.w / 2, 0.95, 0, false), bx(0.05, 1.9, 0.05, e.trunk, d.w / 2, 0.95, 0, false));
+            lg.add(bx(d.w, 0.02, 0.02, e.trunk, 0, 1.85, 0, false));
+            var cl = [];
+            for (var q = 0; q < 4; q++) {
+              var cloth = bx(0.55, 0.7, 0.02, e.shirt[(q + n) % e.shirt.length], -d.w / 2 + 0.5 + q * 0.75, 1.5, 0, false);
+              cloth.geometry.translate(0, -0.35, 0); cloth.position.y = 1.85;
+              lg.add(cloth); cl.push(cloth);
+            }
+            lg.position.copy(v); lg.rotation.y = ry;
+            lg.userData.cl = cl; lg.userData.ph = rnd() * 6;
+            dyn.add(lg); laundry.push(lg);
+          } else if (d.type === 'kids') {
+            for (var kk = 0; kk < d.n; kk++) {
+              var kd = human(e, { kid: true, i: kk + n, female: (kk + n) % 2 === 1 });
+              kd.userData.c = v.clone(); kd.userData.r = 1.4 + kk * 0.7; kd.userData.ph = rnd() * 6; kd.userData.sp = 1.6 + rnd();
+              dyn.add(kd); kids.push(kd);
+            }
+          } else if (d.type === 'cow' || d.type === 'sheep' || d.type === 'hens' || d.type === 'dog') {
+            if (Math.abs(v.x) > 100) return;          // uzoqdagilar — tezlik uchun
+            var cnt = d.n || 1;
+            for (var an = 0; an < cnt; an++) {
+              var am = d.type === 'cow' ? cowModel(e, an + n) : d.type === 'sheep' ? sheepModel(e, an + n) : d.type === 'hens' ? henModel(e, an + n) : dogModel(e);
+              var hv = v.clone(); hv.x += (rnd() - 0.5) * 2; hv.z += (rnd() - 0.5) * 2;
+              wanderInit(am, hv, d.type === 'hens' ? 2.2 : (d.type === 'dog' ? 2.5 : 2.6), rnd);
+              dyn.add(am); cows.push(am);
+            }
+          } else if (d.type === 'car') {
+            var cr = car(e, v.x, v.z, ry + Math.PI / 2, Math.floor(rnd() * 6));
+            dyn.add(cr);
+          } else if (d.type === 'adult') {
+            var ad = human(e, { i: n + 2, female: n % 2 === 0, elder: n % 5 === 1 }); ad.position.copy(v); ad.rotation.y = ry + (rnd() - 0.5);
+            ad.userData.idle = rnd() * 6; idlers.push(ad);
+            dyn.add(ad);
+          }
+        });
+        x += step * w;
+      }
+    }
+    row(zMain, 1, D, W / 2, EXT, true, true);              // o'ng qo'shnilar
+    row(zMain, 1, D, -W / 2, -EXT, true, true);            // chap qo'shnilar
+    row(zB, -1, depthB, -EXT, EXT, false, true);           // ko'cha narigi tomoni
+    row(zC, -1, depthC, -EXT, EXT, false, false);          // orqa qator (orqa ko'chaga qaragan)
+    row(zD, 1, depthD, -EXT, EXT, false, true);            // orqa ko'chaning narigi tomoni
+    // ko'chalar: asosiy ko'cha davomi, orqa ko'cha, ko'ndalang ko'chalar
+    var SW = W + 60, zA = zMain + 5.7;
+    [-1, 1].forEach(function (sd) {
+      var len = EXT + 20 - SW / 2, cx = sd * (SW / 2 + len / 2);
+      stat.add(bx(len, 0.04, 7, e.asphalt, cx, 0.02, zA, false));
+      stat.add(bx(len, 0.12, 1.6, e.sidewalk, cx, 0.06, zMain + 0.8, false));
+      stat.add(bx(len, 0.12, 1.6, e.sidewalk, cx, 0.06, zMain + 10, false));
+    });
+    stat.add(bx(2 * EXT + 40, 0.04, 6.2, e.asphalt, 0, 0.02, zBackSt, false));
+    stat.add(bx(2 * EXT + 40, 0.1, 1.3, e.sidewalk, 0, 0.05, zC - 0.7, false));
+    stat.add(bx(2 * EXT + 40, 0.1, 1.3, e.sidewalk, 0, 0.05, zD + 0.7, false));
+    for (var mk = -EXT; mk < EXT; mk += 4) stat.add(bx(2, 0.01, 0.15, e.mark, mk, 0.045, zBackSt, false));
+    crossX.forEach(function (x) {
+      stat.add(bx(7, 0.035, zB + depthB - (zD - depthD), e.asphalt, x, 0.018, (zB + depthB + zD - depthD) / 2, false));
+    });
+    // ko'cha chiroqlari butun ko'cha bo'ylab
+    for (var lx = -EXT; lx <= EXT; lx += 22) {
+      if (Math.abs(lx) < SW / 2) continue;
+      stat.add(lampPostStatic(e, lx, zMain + 2.0));
+    }
+    for (var lx2 = -EXT + 10; lx2 <= EXT; lx2 += 26) stat.add(lampPostStatic(e, lx2, zC - 1.2));
+    // piyodalar (trotuar bo'ylab yuradi)
+    var paths = [{ z: zMain + 0.8, x0: -EXT, x1: EXT }, { z: zMain + 10, x0: -EXT, x1: EXT }, { z: zC - 0.7, x0: -EXT, x1: EXT }, { z: zD + 0.7, x0: -EXT, x1: EXT }];
+    var LOWP = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || (navigator.hardwareConcurrency || 8) <= 4;
+    for (var pi = 0; pi < (LOWP ? 7 : 12); pi++) {
+      var pth = paths[pi % paths.length];
+      var wk = human(e, { i: pi, kid: pi % 5 === 4, female: pi % 3 === 1, elder: pi % 7 === 3 });
+      wk.userData.path = pth; wk.userData.dir = pi % 2 ? 1 : -1; wk.userData.sp = 0.9 + rnd() * 0.6;
+      wk.position.set(pth.x0 + rnd() * (pth.x1 - pth.x0), 0, pth.z + (rnd() - 0.5) * 0.6);
+      wk.rotation.y = wk.userData.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      dyn.add(wk); walkers.push(wk);
+    }
+    // ko'chadagi mashinalar
+    [[zA + 1.6, -1, 0], [zA - 1.6, 1, 1], [zA + 1.6, -1, 4], [zBackSt + 1.4, -1, 2], [zBackSt - 1.4, 1, 3]].forEach(function (c, i) {
+      var cr = car(e, (rnd() - 0.5) * 2 * EXT, c[0], c[1] > 0 ? 0 : Math.PI, c[2]);
+      cr.userData.dir = c[1]; cr.userData.sp = 6 + rnd() * 4; cr.userData.span = 2 * EXT;
+      dyn.add(cr); cars.push(cr);
+    });
+    // eshak arava (qovun-tarvuz ortilgan) asosiy ko'chada
+    var cart = donkeyCart(e);
+    cart.position.set(-30, 0, zA - 1.7);
+    cart.userData.dir = 1; cart.userData.sp = 1.7; cart.userData.span = 2 * EXT;
+    dyn.add(cart); cars.push(cart);
+    // cho'pon podasi orqa ko'cha bo'ylab: cho'pon, it, qo'ylar, sigirlar
+    var herdG = { x: 20, dir: -1, sp: 0.75, z: zBackSt };
+    var shep = human(e, { elder: true, stick: true, i: 2 });
+    shep.userData.off = new THREE.Vector3(5.5, 0, 0.6); herd.push(shep); dyn.add(shep);
+    var hd = dogModel(e); hd.userData.off = new THREE.Vector3(4.2, 0, -1.6); herd.push(hd); dyn.add(hd);
+    for (var hs = 0; hs < 14; hs++) {
+      var an2 = hs < 11 ? sheepModel(e, hs) : cowModel(e, hs);
+      an2.userData.off = new THREE.Vector3(-((hs % 5) * 1.1 + Math.floor(hs / 5) * 0.4) + (hs >= 11 ? -3 : 0), 0, ((hs * 7) % 5 - 2) * 0.55);
+      an2.userData.ph = rnd() * 6;
+      herd.push(an2); dyn.add(an2);
+    }
+    var merged = mergeStatic(stat);
+    // telefonlarda: harakatlanuvchi mayda obyektlar soya tashlamaydi (draw call 2 baravar kam)
+    if (LOWP) dyn.traverse(function (o) { if (o.isMesh) o.castShadow = false; });
+    var root = new THREE.Group();
+    root.name = 'mahalla';
+    root.add(merged, dyn);
+    root.userData = { walkers: walkers, kids: kids, smokes: smokes, laundry: laundry, cows: cows, cars: cars, idlers: idlers, herd: herd, herdG: herdG, yard: [] };
+    return root;
+  }
+  function uniqX(a) {
+    var s = a.slice().sort(function (p, q) { return p - q; }), o = [];
+    s.forEach(function (v) { if (!o.length || v - o[o.length - 1] > 12) o.push(v); });
+    return o;
+  }
+  function lampPostStatic(e, x, z) {
+    var g = new THREE.Group();
+    g.add(mesh(new THREE.CylinderGeometry(0.07, 0.1, 6, 6), e.lamp, 0, 3, 0));
+    g.add(bx(1.2, 0.08, 0.12, e.lamp, -0.55, 5.95, 0));
+    g.add(bx(0.5, 0.12, 0.28, e.bulb, -1.05, 5.86, 0));
+    g.position.set(x, 0, z);
+    return g;
+  }
+
+  function animateMahalla(m, dt, time) {
+    if (!m) return;
+    var u = m.userData;
+    u.walkers.forEach(function (w) {
+      var d = w.userData, p = d.path;
+      w.position.x += d.dir * d.sp * dt;
+      if (w.position.x > p.x1) w.position.x = p.x0; else if (w.position.x < p.x0) w.position.x = p.x1;
+      walkPose(w, time * d.sp * 5, 0.5);
+    });
+    u.kids.forEach(function (k) {
+      var d = k.userData, a = time * d.sp + d.ph;
+      k.position.set(d.c.x + Math.cos(a) * d.r, Math.abs(Math.sin(time * 7 + d.ph)) * 0.12, d.c.z + Math.sin(a) * d.r);
+      k.rotation.y = -a;
+      walkPose(k, time * 11 + d.ph, 0.7);
+    });
+    u.idlers.forEach(function (p) {
+      var t = time + p.userData.idle;
+      p.userData.arms[1].rotation.x = Math.max(0, Math.sin(t * 0.7)) * -0.9;   // qo'l silkitish / gaplashish
+      p.userData.arms[0].rotation.x = Math.sin(t * 0.5) * 0.15;
+    });
+    u.yard.forEach(function (a) { wanderStep(a, dt, time); });
+    var hg = u.herdG;
+    if (hg) {
+      hg.x += hg.dir * hg.sp * dt;
+      if (hg.x < -150) hg.x = 150;
+      u.herd.forEach(function (a) {
+        var o = a.userData.off, ph = time * 1.6 + (a.userData.ph || 0);
+        a.position.set(hg.x + o.x * -hg.dir * -1 + Math.sin(ph * 0.5) * 0.15, 0, hg.z + o.z + Math.sin(ph * 0.3) * 0.2);
+        if (a.userData.kind === 'human') { a.rotation.y = -Math.PI / 2; walkPose(a, time * 4, 0.45); }
+        else {
+          a.rotation.y = Math.PI;
+          var st = a.userData.stride || 6;
+          a.userData.legs.forEach(function (l, i) { l.rotation.z = Math.sin(time * st * 0.8 + (a.userData.ph || 0) + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.4; });
+          if (a.userData.neck) a.userData.neck.rotation.z = -0.25 + Math.sin(time * 0.9 + (a.userData.ph || 0)) * 0.2;
+          if (a.userData.tail) a.userData.tail.rotation.x = Math.sin(time * 10) * 0.5;
+        }
+      });
+    }
+    u.smokes.forEach(function (s) {
+      var d = s.userData, t = (time * 0.18 + d.ph) % 1;
+      s.position.set(d.base.x + t * 1.6, d.base.y + t * 5, d.base.z + Math.sin(t * 6 + d.ph) * 0.3);
+      var sc = 0.6 + t * 2.2;
+      s.scale.set(sc, sc, sc);
+    });
+    u.laundry.forEach(function (l) {
+      l.userData.cl.forEach(function (c, i) { c.rotation.x = Math.sin(time * 2.2 + l.userData.ph + i * 0.7) * 0.25; });
+    });
+    u.cows.forEach(function (c) { wanderStep(c, dt, time); });
+    u.cars.forEach(function (c) {
+      var d = c.userData;
+      c.position.x += d.dir * d.sp * dt;
+      if (c.position.x > d.span / 2) c.position.x = -d.span / 2; else if (c.position.x < -d.span / 2) c.position.x = d.span / 2;
+      if (d.wheels) d.wheels.forEach(function (wp) { wp.rotation.z -= d.sp * dt / (d.kind === 'cart' ? 0.45 : 0.34); });
+      if (d.kind === 'cart') {
+        d.legs.forEach(function (l, i) { l.rotation.z = Math.sin(time * 6 + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.4; });
+        d.neck.rotation.z = Math.sin(time * 3) * 0.06;
+      }
+    });
+  }
+
   /* ---------------- Yig'ish ---------------- */
-  function build(L) {
+  function build(L, hovli) {
     var root = new THREE.Group();
     root.name = 'environment';
     var S = Math.max(L.W, L.D);
@@ -315,7 +1064,8 @@
     root.add(clouds);
     var birds = buildBirds();
     root.add(birds);
-    root.add(buildNeighbors(L));
+    var mahalla = buildMahalla(L);
+    root.add(mahalla);
     var life = buildStreetLife(L);
     root.add(life);
     // tungi yorug'lik: hovli ichida va ko'chada 2 ta nuqtali chiroq (mobil uchun cheklangan)
@@ -328,7 +1078,14 @@
       else l1.position.set(h.x, 3.2, h.ayvonZ0 - 1);
     }
     root.add(l1, l2); lights.push(l1, l2);
-    root.userData = { clouds: clouds, birds: birds, life: life, lights: lights, R: R };
+    // o'z hovlimizdagi hayvonlar (models.js makeAnimal orqali yaratilgan)
+    if (hovli) {
+      var rr = (function () { var sd = 99; return function () { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; }; })();
+      hovli.traverse(function (o) {
+        if (o.userData && o.userData.yardAnimal) { wanderInit(o, o.position.clone(), o.userData.yardR || 1.2, rr); mahalla.userData.yard.push(o); }
+      });
+    }
+    root.userData = { clouds: clouds, birds: birds, life: life, lights: lights, R: R, mahalla: mahalla };
     return root;
   }
 
@@ -347,12 +1104,22 @@
       var flap = Math.sin(time * 9 + p.phase) * 0.5;
       p.wl.rotation.z = flap; p.wr.rotation.z = -flap;
     });
+    animateMahalla(ud.mahalla, dt, time);
     var lu = ud.life.userData;
     if (lu.moving) {
       lu.moving.position.x -= 7 * dt;
+      if (lu.moving.userData.wheels) lu.moving.userData.wheels.forEach(function (wp) { wp.rotation.z -= 7 * dt / 0.34; });
       if (lu.moving.position.x < -lu.span / 2) lu.moving.position.x = lu.span / 2;
     }
   }
 
-  window.HovliEnv = { build: build, animate: animate, applyTime: applyTime, TIMES: TIMES };
+    /** models.js uchun: hovlidagi jonli hayvon */
+  function makeAnimal(kind, v) {
+    var e = materials();
+    var a = kind === 'cow' ? cowModel(e, v || 0) : kind === 'sheep' ? sheepModel(e, v || 0) : kind === 'hen' ? henModel(e, v || 0) : dogModel(e);
+    a.userData.yardAnimal = true;
+    return a;
+  }
+
+  window.HovliEnv = { build: build, animate: animate, applyTime: applyTime, TIMES: TIMES, makeAnimal: makeAnimal };
 })();
