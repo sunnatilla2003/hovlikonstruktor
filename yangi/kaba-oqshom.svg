@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 230" aria-label="Kaʼba tasviri">
+ <rect width="360" height="230" fill="#243447"/><circle cx="285" cy="67" r="18" fill="#fbe5ad"/><circle cx="292" cy="61" r="16" fill="#243447"/>
+ <path fill="#c4a473" d="M0 132h360v53H0z"/><path d="M14 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M41 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M68 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M95 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M122 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M149 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M176 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M203 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M230 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M257 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M284 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M311 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/><path d="M338 177v-23q10-22 20 0v23" fill="none" stroke="#14253b" stroke-width="4"/>
+ <path fill="#c4a473" d="M20 144V70h9v74m306 0V69h9v75M18 70l7-15 7 15m300 0 8-15 7 15"/>
+ <path fill="#14253b" d="M0 184h360v46H0z"/><path d="M0 216h360" stroke="#c4a473" opacity=".45"/>
+ <path fill="#151516" d="m117 107 89-16v108l-89 9z"/><path fill="#252527" d="m206 91 43 21v89l-43-2z"/>
+ <path fill="#302e2b" d="m117 107 89-16 43 21-89 13z"/>
+ <path d="m118 127 88-14 42 20m-130 4 88-14 42 19" fill="none" stroke="#caa45b" stroke-width="4"/>
+ <path d="M164 169q5-8 15-9 10 0 13 6v31l-28 3z" fill="#b88c49" stroke="#dbc68a" stroke-width="2"/>
+ <rect x="4" y="4" width="352" height="222" fill="none" stroke="#d7bd7b" stroke-width="4"/></svg>
