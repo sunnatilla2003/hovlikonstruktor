@@ -42,6 +42,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     KeyboardButton,
     MenuButtonDefault,
+    MenuButtonWebApp,
     Message,
     ReplyKeyboardMarkup,
     TelegramObject,
@@ -375,6 +376,13 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
             phone=e(config.PHONE_DISPLAY),
         ),
         reply_markup=main_keyboard(),
+    )
+    # Start bosilganda darhol Mini App ni ochadigan katta tugma
+    await message.answer(
+        "👇 Konstruktorni ochish uchun bosing:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🏠 Hovli loyihalarini ochish", web_app=WebAppInfo(url=config.WEBAPP_URL))
+        ]]),
     )
 
 
@@ -819,8 +827,14 @@ async def setup_commands(bot: Bot) -> None:
             )
         except TelegramBadRequest:
             log.warning("Admin %s hali botga /start bosmagan — admin buyruqlari keyin paydo bo'ladi.", admin_id)
-    # Menyu tugmasi oddiy buyruqlar ro'yxati bo'lsin (buyurtma pastki tugma orqali ishlaydi)
-    await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
+    # Yozish maydoni yonidagi menyu tugmasi ham Mini App ni ochadi
+    try:
+        await bot.set_chat_menu_button(
+            menu_button=MenuButtonWebApp(text="🏠 Ochish", web_app=WebAppInfo(url=config.WEBAPP_URL))
+        )
+    except TelegramBadRequest as ex:
+        log.warning("Menyu tugmasini o'rnatib bo'lmadi: %s", ex)
+        await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
 
 
 async def main() -> None:
