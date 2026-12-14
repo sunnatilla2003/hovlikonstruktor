@@ -43,6 +43,7 @@ from aiogram.types import (
     KeyboardButton,
     MenuButtonDefault,
     MenuButtonWebApp,
+    ReplyKeyboardRemove,
     Message,
     ReplyKeyboardMarkup,
     TelegramObject,
@@ -248,7 +249,13 @@ db = Database(config.DB_PATH)
 # ======================================================================
 # Klaviaturalar
 # ======================================================================
-def main_keyboard() -> ReplyKeyboardMarkup:
+def main_keyboard() -> ReplyKeyboardRemove:
+    # Pastki tugmalar olib tashlandi: Mini App faqat "🏠 Ochish" menyu tugmasi
+    # va /start dagi tugma orqali ochiladi.
+    return ReplyKeyboardRemove()
+
+
+def _old_main_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=BTN_OPEN, web_app=WebAppInfo(url=config.WEBAPP_URL))],
@@ -372,7 +379,7 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
     await message.answer(
         WELCOME_TEXT.format(
             name=e(message.from_user.first_name or "do'stim"),
-            btn=BTN_OPEN,
+            btn="🏠 Ochish",
             phone=e(config.PHONE_DISPLAY),
         ),
         reply_markup=main_keyboard(),
