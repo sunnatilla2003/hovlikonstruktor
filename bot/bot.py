@@ -37,6 +37,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import (
+    BufferedInputFile,
     BotCommand,
     BotCommandScopeChat,
     BotCommandScopeDefault,
@@ -308,6 +309,7 @@ def admin_keyboard() -> InlineKeyboardMarkup:
         inline_keyboard=[
             [InlineKeyboardButton(text="📊 Statistika", callback_data="adm:stats")],
             [InlineKeyboardButton(text="📦 Oxirgi buyurtmalar", callback_data="adm:orders")],
+            [InlineKeyboardButton(text="📥 Excel: barcha arizalar va mijozlar", callback_data="adm:excel")],
             [InlineKeyboardButton(text="📢 Barchaga xabar yuborish", callback_data="adm:broadcast")],
             [InlineKeyboardButton(text="🔄 Yangilash", callback_data="adm:home")],
         ]
@@ -920,7 +922,7 @@ async def setup_commands(bot: Bot) -> None:
     for admin_id in config.ADMIN_IDS:
         try:
             await bot.set_my_commands(
-                user_commands + [BotCommand(command="admin", description="🛠 Admin panel"), BotCommand(command="yangilash", description="🔄 Botni yangilash")],
+                user_commands + [BotCommand(command="admin", description="🛠 Admin panel"), BotCommand(command="excel", description="📥 Bazani Excel qilib olish"), BotCommand(command="yangilash", description="🔄 Botni yangilash")],
                 scope=BotCommandScopeChat(chat_id=admin_id),
             )
         except TelegramBadRequest:
@@ -933,6 +935,82 @@ async def setup_commands(bot: Bot) -> None:
     except TelegramBadRequest as ex:
         log.warning("Menyu tugmasini o'rnatib bo'lmadi: %s", ex)
         await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
+
+
+# ======================================================================
+# Excel eksport: arizalar va foydalanuvchilar
+# ======================================================================
+ORDER_TYPES = {"ariza": "Telefon ariza", "kadastr": "Kadastr", "order": "Buyurtma"}
+
+
+async def build_excel() -> tuple[bytes, str, int, int]:
+    async with db.conn.execute("SELECT * FROM orders ORDER BY id DESC") as cur:
+        orders = [dict(r) for r in await cur.fetchall()]
+    async with db.conn.execute("SELECT * FROM users ORDER BY joined_at DESC") as cur:
+        users = [dict(r) for r in await cur.fetchall()]
+    order_rows = [["№", "Sana", "Turi", "Ism", "Telefon", "Sotix", "Summa (so'm)", "Telegram ID", "Telegram havola"]]
+    for o in orders:
+        order_rows.append([
+            o["id"], (o["created_at"] or "")[:16].replace("T", " "), ORDER_TYPES.get(o["order_type"], o["order_type"]),
+            o["name"] or "", o["phone"] or "", o["sotix"] or "", o["total"] or "", o["user_id"],
+            f"tg://user?id={o['user_id']}",
+        ])
+    user_rows = [["Telegram ID", "Ism", "Username", "Birinchi kirgan", "Oxirgi kirgan", "Botni bloklagan"]]
+    for u in users:
+        user_rows.append([
+            u["user_id"], u["full_name"] or "", ("@" + u["username"]) if u["username"] else "",
+            (u["joined_at"] or "")[:16].replace("T", " "), (u["last_seen"] or "")[:16].replace("T", " "),
+            "ha" if u["is_blocked"] else "",
+        ])
+    stamp = now_local().strftime("%Y-%m-%d_%H-%M")
+    try:
+        from io import BytesIO
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+        wb = Workbook()
+        for idx, (title, rows) in enumerate([("Arizalar", order_rows), ("Foydalanuvchilar", user_rows)]):
+            ws = wb.active if idx == 0 else wb.create_sheet()
+            ws.title = title
+            for row in rows:
+                ws.append(row)
+            for c in ws[1]:
+                c.font = Font(bold=True, color="FFFFFF")
+                c.fill = PatternFill("solid", fgColor="0E3E34")
+            for col in ws.columns:
+                width = max(len(str(c.value or "")) for c in col)
+                ws.column_dimensions[col[0].column_letter].width = min(45, max(10, width + 2))
+            ws.freeze_panes = "A2"
+        buf = BytesIO()
+        wb.save(buf)
+        return buf.getvalue(), f"hovli-baza_{stamp}.xlsx", len(orders), len(users)
+    except ImportError:
+        import csv
+        from io import StringIO
+        out = StringIO()
+        w = csv.writer(out, delimiter=";")
+        w.writerow(["ARIZALAR"]); w.writerows(order_rows); w.writerow([])
+        w.writerow(["FOYDALANUVCHILAR"]); w.writerows(user_rows)
+        return ("\ufeff" + out.getvalue()).encode("utf-8"), f"hovli-baza_{stamp}.csv", len(orders), len(users)
+
+
+async def send_excel(bot: Bot, chat_id: int) -> None:
+    data, name, n_orders, n_users = await build_excel()
+    await bot.send_document(
+        chat_id,
+        BufferedInputFile(data, filename=name),
+        caption=f"📥 <b>Baza</b>\n📱 Arizalar: <b>{n_orders}</b>\n👥 Foydalanuvchilar: <b>{n_users}</b>",
+    )
+
+
+@admin_router.message(Command("excel"))
+async def cmd_excel(message: Message, bot: Bot) -> None:
+    await send_excel(bot, message.chat.id)
+
+
+@admin_router.callback_query(F.data == "adm:excel")
+async def cb_excel(call: CallbackQuery, bot: Bot) -> None:
+    await call.answer("Tayyorlanmoqda…")
+    await send_excel(bot, call.message.chat.id)
 
 
 # ======================================================================
