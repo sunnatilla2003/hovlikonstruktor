@@ -279,7 +279,7 @@
     var s = clone(DEFAULT_STATE_TPL);
     if (cinemaPreset) {
       PRESET_FIELDS.forEach(function(f){s[f]=pv(cinemaPreset,f);});
-      s.buildings=clone(cinemaPreset.buildings);s.projectId=cinemaPreset.id;s.timeIdx=1;
+      s.buildings=clone(cinemaPreset.buildings);s.projectId=cinemaPreset.id;s.timeIdx=(window.KINO_TIME!=null?window.KINO_TIME:1);
       return validateState(s);
     }
     if (demoMode) { s.width = 20; s.depth = 40; s.buildings.barn = true; s.buildings.bath = true; s.demoWC = true; return validateState(s); }
@@ -597,7 +597,7 @@
       var positions=[V(-W*.83,S*.29+5,D*.62),V(-W*.76,S*.23+4,D*.22),V(-W*.71,S*.21+4,-D*.36),V(-W*.09,S*.21+4,-D*.68),V(W*.73,S*.36+3,-D*.56),V(W*.9,S*.66,D*.57)];
       var targets=[V(0,1,D*.14),focus.clone(),focus.clone(),focus.clone(),V(0,1,-D*.08),V(0,.5,0)];
       k={pos:new THREE.CatmullRomCurve3(positions),tgt:new THREE.CatmullRomCurve3(targets),dur:16000};
-      if((state.timeIdx||0)!==2){state.timeIdx=1;applyTimeOfDay();}
+      if((state.timeIdx||0)!==2){state.timeIdx=(window.KINO_TIME!=null?window.KINO_TIME:1);applyTimeOfDay();}
     }
     tour = { pos: k.pos, tgt: k.tgt, dur: k.dur, t0: performance.now() };
     controls.enabled = false;

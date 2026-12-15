@@ -1343,5 +1343,5 @@
     return a;
   }
 
-  window.HovliEnv = { build: build, animate: animate, applyTime: applyTime, TIMES: TIMES, makeAnimal: makeAnimal, makeGentra: function () { return localCar(materials(), 'Gentra', 0); } };
+  window.HovliEnv = { mats: materials, build: build, animate: animate, applyTime: applyTime, TIMES: TIMES, makeAnimal: makeAnimal, makeGentra: function () { return localCar(materials(), 'Gentra', 0); } };
 })();
