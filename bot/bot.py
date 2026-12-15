@@ -359,17 +359,14 @@ router.message.filter(F.chat.type == "private")
 # ======================================================================
 WELCOME_TEXT = (
     "Assalomu alaykum, <b>{name}</b>! 👋\n\n"
-    "🏡 <b>3D Hovli-Uy Konstruktori, Smeta va Kadastr Yordamchisi</b>ga xush kelibsiz!\n\n"
+    "🏡 <b>Hovli Uy 3D</b> — o'zbek qishloq uylari loyihalari.\n\n"
     "Bu yerda siz:\n"
-    "📏 Yeringiz sotixi va o'lchamini kiritasiz (4, 5, 6, 8, 10 sotix yoki istalgan);\n"
-    "🏠 Uy, oshxona va tandirxona, molxona, naves, hammom, uzum ishkomini 3D da joylashtirasiz;\n"
-    "👁 Uy ichidagi xonalarni (planirovka) va 2D chizmani ko'rasiz;\n"
-    "🎨 Fasad, tom rangi va devor balandligini tanlaysiz;\n"
-    "💰 G'isht, sement, qum, armatura va boshqa materiallar smetasini so'mda olasiz;\n"
-    "📄 Chizma va smetani PDF qilib yuklab olasiz;\n"
-    "🏛 Kadastr va ruxsatnoma bo'yicha yo'l-yo'riq olasiz.\n\n"
-    "👇 Boshlash uchun pastdagi <b>«{btn}»</b> tugmasini bosing.\n\n"
-    "📞 Katta va individual loyihalar uchun: <b>{phone}</b>"
+    "🏠 Tayyor uy namunalarini jonli 3D ko'rinishda ko'rasiz;\n"
+    "🔄 Hovlini 360° aylantirib, 🎬 sayr qilib ko'rasiz;\n"
+    "🛋 «Uy ichiga kirish · 360°» tugmasi bilan xonalar ichini ko'rasiz.\n\n"
+    "📐 Yeringizga mos individual loyiha, smeta va chizmalarni mutaxassisimiz tayyorlab beradi.\n\n"
+    "👇 Ko'rish uchun <b>«{btn}»</b> tugmasini bosing.\n\n"
+    "📞 Loyiha buyurtma qilish: <b>{phone}</b>"
 )
 
 
@@ -398,12 +395,10 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
 async def cmd_help(message: Message) -> None:
     await message.answer(
         "ℹ️ <b>Bot qanday ishlaydi?</b>\n\n"
-        f"1️⃣ <b>«{BTN_OPEN}»</b> tugmasini bosing — 3D konstruktor ochiladi.\n"
-        "2️⃣ Yer sotixini tanlang, kerakli binolarni yoqing, rang va materiallarni tanlang.\n"
-        "3️⃣ «💰 Smeta» bo'limida xarajatlarni ko'ring, bozor narxlarini o'zgartiring.\n"
-        "4️⃣ «📝 Loyihaga buyurtma berish» tugmasi orqali ismingiz va telefoningizni yuboring — "
-        "mutaxassisimiz siz bilan bog'lanadi.\n\n"
-        "⚠️ Buyurtma yuborish uchun konstruktorni aynan shu <b>pastki tugma</b> orqali oching.\n\n"
+        "1️⃣ Pastdagi <b>«🏠 Ochish»</b> tugmasini bosing — uy namunalari ochiladi.\n"
+        "2️⃣ Namunani tanlang, hovlini aylantiring va 🎬 sayrni ko'ring.\n"
+        "3️⃣ «Uy ichiga kirish · 360°» tugmasi bilan xonalarni ko'ring.\n"
+        "4️⃣ Yeringizga mos loyiha kerak bo'lsa, bizga qo'ng'iroq qiling.\n\n"
         f"📞 Aloqa: <b>{e(config.PHONE_DISPLAY)}</b> ({e(config.PHONE_TEL)})",
         reply_markup=main_keyboard(),
     )
