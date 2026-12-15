@@ -15,7 +15,10 @@ asosiy tugma ReplyKeyboardMarkup + KeyboardButton(web_app=...) ko'rinishida.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
+import os
+from pathlib import Path
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -917,7 +920,7 @@ async def setup_commands(bot: Bot) -> None:
     for admin_id in config.ADMIN_IDS:
         try:
             await bot.set_my_commands(
-                user_commands + [BotCommand(command="admin", description="🛠 Admin panel")],
+                user_commands + [BotCommand(command="admin", description="🛠 Admin panel"), BotCommand(command="yangilash", description="🔄 Botni yangilash")],
                 scope=BotCommandScopeChat(chat_id=admin_id),
             )
         except TelegramBadRequest:
@@ -930,6 +933,83 @@ async def setup_commands(bot: Bot) -> None:
     except TelegramBadRequest as ex:
         log.warning("Menyu tugmasini o'rnatib bo'lmadi: %s", ex)
         await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
+
+
+# ======================================================================
+# Avtomatik yangilanish: GitHub'dagi yangi bot.py ni o'zi topib, qayta ishga tushadi.
+# start.bat qayta ishga tushganda yangi fayllarni yuklab oladi.
+# ======================================================================
+UPDATE_URL = "https://raw.githubusercontent.com/sunnatilla2003/hovlikonstruktor/main/bot/bot.py"
+UPDATE_EVERY = 10 * 60          # har 10 daqiqada tekshiradi
+RESTART_CODE = 3                # start.bat shu kod bilan darhol qayta ishga tushiradi
+BOT_DIR = Path(__file__).resolve().parent
+TRIED_FILE = BOT_DIR / ".update_tried"
+STARTED_AT = datetime.now(timezone.utc)
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+async def check_update() -> str | None:
+    """Yangi versiya bo'lsa, uning hashini qaytaradi."""
+    import aiohttp
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as s:
+            async with s.get(UPDATE_URL, params={"t": str(int(datetime.now().timestamp()))}) as r:
+                if r.status != 200:
+                    return None
+                remote = await r.read()
+    except Exception as ex:
+        log.info("Yangilanishni tekshirib bo'lmadi: %s", ex)
+        return None
+    if len(remote) < 5000:
+        return None
+    try:
+        compile(remote, "bot.py", "exec")           # buzuq fayl bilan qayta ishga tushmaymiz
+    except SyntaxError:
+        log.warning("GitHub'dagi bot.py da xato bor — yangilanmadi.")
+        return None
+    local = (BOT_DIR / "bot.py").read_bytes()
+    h = _sha(remote)
+    if h == _sha(local):
+        return None
+    if TRIED_FILE.exists() and TRIED_FILE.read_text().strip() == h:
+        return None                                  # bu versiyani allaqachon sinab ko'rganmiz
+    return h
+
+
+async def restart_for_update(bot: Bot, h: str) -> None:
+    TRIED_FILE.write_text(h)
+    for admin_id in config.ADMIN_IDS:
+        try:
+            await bot.send_message(admin_id, "🔄 Bot yangilanmoqda… 10–20 soniyada qayta ishga tushadi.")
+        except Exception:
+            pass
+    log.info("Yangi versiya topildi, qayta ishga tushirilmoqda.")
+    await asyncio.sleep(1)
+    os._exit(RESTART_CODE)
+
+
+async def auto_update_loop(bot: Bot) -> None:
+    await asyncio.sleep(30)
+    while True:
+        h = await check_update()
+        if h:
+            await restart_for_update(bot, h)
+        await asyncio.sleep(UPDATE_EVERY)
+
+
+@admin_router.message(Command("yangilash"))
+async def cmd_update_now(message: Message, bot: Bot) -> None:
+    if message.date < STARTED_AT:
+        return                                       # qayta ishga tushishdan oldingi buyruq
+    await message.answer("🔎 Yangilanish tekshirilmoqda…")
+    h = await check_update()
+    if not h:
+        await message.answer("✅ Bot eng so'nggi versiyada.")
+        return
+    await restart_for_update(bot, h)
 
 
 async def main() -> None:
@@ -948,6 +1028,7 @@ async def main() -> None:
     me = await bot.get_me()
     await setup_commands(bot)
     log.info("Bot ishga tushdi: @%s | Mini App: %s | Adminlar: %s", me.username, config.WEBAPP_URL, config.ADMIN_IDS)
+    updater = asyncio.create_task(auto_update_loop(bot))
 
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
