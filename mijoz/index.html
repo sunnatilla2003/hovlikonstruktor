@@ -3,6 +3,7 @@
 <head>
   <base href="../yangi/">
   <script>window.KINO_TIME=0;</script>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script>(function(){var c=new URLSearchParams(location.search).get('kino');if(['qishloq-uzun','qishloq-p'].indexOf(c)<0)location.replace(location.pathname+'?kino=qishloq-uzun');})();</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -44,6 +45,8 @@
     .mj-pick button{flex:1 1 140px;border:0;border-radius:12px;padding:10px;font-weight:800;font-size:13px;background:#fff;color:#0e3e34}
     .mj-pick button.on{background:#e9b949;color:#1d1a12}
     .mj-foot{margin:12px;padding:14px;border-radius:16px;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.08);font-size:13px;color:#334}
+    .mj-order{display:block;width:100%;margin-top:10px;border:0;border-radius:12px;padding:12px;font-weight:800;font-size:14px;background:#e9b949;color:#1d1a12}
+    .mj-foot .mj-order{background:#0e3e34;color:#fff}
     .mj-foot a{display:block;margin-top:10px;text-align:center;background:#c2562f;color:#fff;font-weight:800;padding:12px;border-radius:12px;text-decoration:none}
   </style>
 </head>
@@ -120,6 +123,7 @@
       <button type="button" data-mj="qishloq-uzun">Uzun 4 xonali hovli</button>
       <button type="button" data-mj="qishloq-p">П-shaklli 5 xonali hovli</button>
     </div>
+    <button type="button" class="mj-order" data-order>📝 Shu loyihaga buyurtma berish</button>
   </section>
   <section id="viewer" class="viewer">
     <div id="scene" class="scene"></div>
@@ -800,6 +804,7 @@
   <section class="mj-foot">
     <b>Yeringizga mos loyiha kerakmi?</b><br>
     Bu — namunaviy ko‘rinish. Sizning yer o‘lchamingizga moslab individual loyiha, smeta va chizmalarni mutaxassisimiz tayyorlab beradi.
+    <button type="button" class="mj-order" data-order>📝 Buyurtma berish — o‘zimiz qo‘ng‘iroq qilamiz</button>
     <a href="tel:+998700188020">📞 Qo‘ng‘iroq qilish: 70-018-80-20</a>
   </section>
   <script>
@@ -810,6 +815,23 @@
       var id = b.getAttribute('data-mj');
       if (id === cur) { b.classList.add('on'); document.getElementById('mjTitle').textContent = b.textContent + ' · 3D'; }
       b.addEventListener('click', function () { if (id !== cur) location.href = location.pathname + '?kino=' + id; });
+    });
+    var BOT = 'https://t.me/HovliUy3D_bot?start=zakaz_' + encodeURIComponent(cur);
+    document.querySelectorAll('[data-order]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var tg = window.Telegram && window.Telegram.WebApp;
+        if (tg && tg.initData) {
+          try { tg.disableClosingConfirmation && tg.disableClosingConfirmation(); } catch (e) {}
+          tg.openTelegramLink(BOT);
+          setTimeout(function () { try { tg.close(); } catch (e) {} }, 300);
+        } else {
+          location.href = BOT;
+        }
+      });
+    });
+    window.addEventListener('load', function () {
+      var tg = window.Telegram && window.Telegram.WebApp;
+      setTimeout(function () { try { tg && tg.disableClosingConfirmation && tg.disableClosingConfirmation(); } catch (e) {} }, 500);
     });
   })();
   </script>

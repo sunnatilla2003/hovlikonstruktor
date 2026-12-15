@@ -15,6 +15,7 @@ asosiy tugma ReplyKeyboardMarkup + KeyboardButton(web_app=...) ko'rinishida.
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import html
 import os
@@ -70,6 +71,12 @@ BTN_CONTACT = "📞 Aloqa"
 BTN_KADASTR = "🏛 Kadastr ma'lumot"
 BTN_ABOUT = "ℹ️ Bot haqida"
 BTN_SHARE = "📱 Raqamimni yuborish"
+PROJECT_NAMES = {
+    "qishloq-uzun": "Uzun 4 xonali hovli",
+    "qishloq-p": "П-shaklli 5 xonali hovli",
+}
+PENDING_PROJECT: dict[int, str] = {}   # mijoz tanlagan loyiha (raqam kelguncha)
+ADMIN_PANEL_URL = os.getenv("ADMIN_PANEL_URL", "https://sunnatilla2003.github.io/hovlikonstruktor/admin/")
 BTN_LEAD_CANCEL = "❌ Bekor qilish"
 
 MATERIAL_NAMES = {
@@ -227,7 +234,7 @@ class Database:
             "users_today": await self._scalar("SELECT COUNT(*) FROM users WHERE substr(joined_at, 1, 10) = ?", (today,)),
             "users_week": await self._scalar("SELECT COUNT(*) FROM users WHERE joined_at >= ?", (week,)),
             "seen_today": await self._scalar("SELECT COUNT(*) FROM users WHERE substr(last_seen, 1, 10) = ?", (today,)),
-            "orders_total": await self._scalar("SELECT COUNT(*) FROM orders WHERE order_type = 'order'"),
+            "orders_total": await self._scalar("SELECT COUNT(*) FROM orders WHERE order_type != 'kadastr'"),
             "kadastr_total": await self._scalar("SELECT COUNT(*) FROM orders WHERE order_type = 'kadastr'"),
             "orders_today": await self._scalar("SELECT COUNT(*) FROM orders WHERE substr(created_at, 1, 10) = ?", (today,)),
             "orders_week": await self._scalar("SELECT COUNT(*) FROM orders WHERE created_at >= ?", (week,)),
@@ -304,9 +311,10 @@ async def send_with_order_kb(bot: Bot, chat_id: int, text: str, data: dict, user
         await bot.send_message(chat_id, text, disable_web_page_preview=True, reply_markup=order_keyboard(data, None))
 
 
-def admin_keyboard() -> InlineKeyboardMarkup:
+def admin_keyboard(panel_url: str | None = None) -> InlineKeyboardMarkup:
+    top = [[InlineKeyboardButton(text="🖥 Admin panel (sayt)", web_app=WebAppInfo(url=panel_url))]] if panel_url else []
     return InlineKeyboardMarkup(
-        inline_keyboard=[
+        inline_keyboard=top + [
             [InlineKeyboardButton(text="📊 Statistika", callback_data="adm:stats")],
             [InlineKeyboardButton(text="📦 Oxirgi buyurtmalar", callback_data="adm:orders")],
             [InlineKeyboardButton(text="📥 Excel: barcha arizalar va mijozlar", callback_data="adm:excel")],
@@ -380,6 +388,14 @@ WELCOME_TEXT = (
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext) -> None:
     await state.clear()
+    parts = (message.text or "").split(maxsplit=1)
+    arg = parts[1].strip() if len(parts) > 1 else ""
+    if arg.startswith("zakaz_"):
+        pid = arg[6:]
+        name = PROJECT_NAMES.get(pid, pid[:40])
+        PENDING_PROJECT[message.from_user.id] = name
+        await ask_for_contact(message, name)
+        return
     await message.answer(
         WELCOME_TEXT.format(
             name=e(message.from_user.first_name or "do'stim"),
@@ -417,9 +433,10 @@ def share_contact_keyboard() -> ReplyKeyboardMarkup:
     )
 
 
-async def ask_for_contact(message: Message) -> None:
+async def ask_for_contact(message: Message, project: str | None = None) -> None:
+    head = (f"🏠 Siz <b>«{e(project)}»</b> loyihasini tanladingiz.\n\n" if project else "")
     await message.answer(
-        "📝 <b>Ariza qoldirish</b>\n\n"
+        ("📝 <b>Buyurtma berish</b>\n\n" if project else "📝 <b>Ariza qoldirish</b>\n\n") + head +
         f"Pastdagi <b>«{BTN_SHARE}»</b> tugmasini bosing — raqamingiz bizga yetib boradi "
         "va mutaxassisimiz o'zi sizga qo'ng'iroq qiladi.\n\n"
         "<i>Raqamingiz faqat loyiha bo'yicha bog'lanish uchun ishlatiladi.</i>",
@@ -450,12 +467,16 @@ async def on_contact(message: Message, bot: Bot) -> None:
     own = c.user_id is not None and c.user_id == message.from_user.id
     phone = c.phone_number if c.phone_number.startswith("+") else "+" + c.phone_number
     name = " ".join(x for x in [c.first_name, c.last_name] if x) or (message.from_user.full_name or "")
-    data = {"type": "ariza", "name": name, "phone": phone, "own_number": own}
+    project = PENDING_PROJECT.pop(message.from_user.id, None)
+    data = {"type": "zakaz" if project else "ariza", "name": name, "phone": phone, "own_number": own}
+    if project:
+        data["project"] = project
     order_id = await db.add_order(message.from_user.id, data)
     u = message.from_user
     uname = f" · @{e(u.username)}" if u.username else ""
     admin_text = (
-        f"📱 <b>Yangi ariza #{order_id}</b>\n\n"
+        (f"🏠 <b>Yangi buyurtma #{order_id}</b>\n\n" if project else f"📱 <b>Yangi ariza #{order_id}</b>\n\n")
+        + (f"🏡 Loyiha: <b>{e(project)}</b>\n" if project else "") +
         f"👤 {e(name)}{uname}\n"
         f"📞 <b>{e(phone)}</b>" + ("" if own else " <i>(boshqa odamning raqami)</i>") + "\n"
         f"🕒 {e(now_local().strftime('%Y-%m-%d %H:%M'))}\n\n"
@@ -478,7 +499,8 @@ async def on_contact(message: Message, bot: Bot) -> None:
     if delivered == 0:
         log.error("Ariza #%s hech bir adminga yetkazilmadi!", order_id)
     await message.answer(
-        f"✅ <b>Arizangiz qabul qilindi!</b> (№{order_id})\n\n"
+        f"✅ <b>{'Buyurtmangiz' if project else 'Arizangiz'} qabul qilindi!</b> (№{order_id})\n\n"
+        + (f"🏡 {e(project)}\n" if project else "") +
         f"📞 {e(phone)}\n"
         "Mutaxassisimiz tez orada sizga qo'ng'iroq qiladi.\n"
         f"Shoshilinch bo'lsa: <b>{e(config.PHONE_DISPLAY)}</b>",
@@ -668,6 +690,29 @@ admin_router.message.filter(F.chat.type == "private", F.from_user.id.in_(config.
 admin_router.callback_query.filter(F.from_user.id.in_(config.ADMIN_IDS))
 
 
+async def build_admin_url() -> str:
+    """Saytdagi admin panelga ma'lumotni havola ichida (#d=...) beramiz: u faqat sizning telefoningizda ochiladi."""
+    st = await db.stats()
+    async with db.conn.execute("SELECT * FROM orders ORDER BY id DESC LIMIT 60") as cur:
+        rows = [dict(r) for r in await cur.fetchall()]
+    items = []
+    for o in rows:
+        try:
+            proj = json.loads(o["payload"] or "{}").get("project") or ""
+        except (TypeError, ValueError):
+            proj = ""
+        items.append([o["id"], (o["created_at"] or "")[:16].replace("T", " "), o["order_type"], (o["name"] or "")[:28],
+                      o["phone"] or "", proj[:30], o["user_id"]])
+    stats = [st["users_total"], st["users_today"], st["orders_total"], st["orders_today"], st["users_week"]]
+    base = ADMIN_PANEL_URL.split("#")[0]
+    while True:
+        raw = json.dumps({"s": stats, "o": items, "t": now_local().strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False, separators=(",", ":"))
+        url = base + "#d=" + base64.urlsafe_b64encode(raw.encode("utf-8")).decode().rstrip("=")
+        if len(url) <= 3800 or not items:
+            return url
+        items = items[: max(0, len(items) - 5)]
+
+
 async def admin_home_text() -> str:
     s = await db.stats()
     return (
@@ -678,17 +723,23 @@ async def admin_home_text() -> str:
     )
 
 
+@admin_router.message(Command("panel"))
+async def cmd_panel(message: Message) -> None:
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🖥 Admin panelni ochish", web_app=WebAppInfo(url=await build_admin_url()))]])
+    await message.answer("🖥 Admin panel — buyurtmalar, arizalar va statistika:", reply_markup=kb)
+
+
 @admin_router.message(Command("admin"))
 async def cmd_admin(message: Message, state: FSMContext) -> None:
     await state.clear()
-    await message.answer(await admin_home_text(), reply_markup=admin_keyboard())
+    await message.answer(await admin_home_text(), reply_markup=admin_keyboard(await build_admin_url()))
 
 
 @admin_router.callback_query(F.data == "adm:home")
 async def cb_admin_home(call: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     try:
-        await call.message.edit_text(await admin_home_text(), reply_markup=admin_keyboard())
+        await call.message.edit_text(await admin_home_text(), reply_markup=admin_keyboard(await build_admin_url()))
     except TelegramBadRequest:
         pass  # matn o'zgarmagan
     await call.answer()
@@ -729,9 +780,18 @@ async def cb_orders(call: CallbackQuery) -> None:
     else:
         parts = ["📦 <b>Oxirgi 10 ta ariza</b>\n"]
         for r in rows:
-            icon = {"kadastr": "🏛", "ariza": "📱"}.get(r["order_type"], "📝")
+            icon = {"kadastr": "🏛", "ariza": "📱", "zakaz": "🏠"}.get(r["order_type"], "📝")
             created = r["created_at"][:16].replace("T", " ")
-            extra = "   📱 Telefon orqali ariza\n" if r["order_type"] == "ariza" else f"   📏 {fmt_num(r['sotix'])} sotix · 💰 {fmt_money(r['total'])}\n"
+            try:
+                proj = json.loads(r["payload"] or "{}").get("project")
+            except (TypeError, ValueError):
+                proj = None
+            if r["order_type"] == "zakaz":
+                extra = f"   🏡 {e(proj)}\n"
+            elif r["order_type"] == "ariza":
+                extra = "   📱 Telefon orqali ariza\n"
+            else:
+                extra = f"   📏 {fmt_num(r['sotix'])} sotix · 💰 {fmt_money(r['total'])}\n"
             parts.append(
                 f"{icon} <b>#{r['id']}</b> · {e(created)}\n"
                 f"   👤 {e(r['name'])} · 📱 {e(r['phone'])}\n"
@@ -790,7 +850,7 @@ async def cb_broadcast(call: CallbackQuery, state: FSMContext) -> None:
 async def cmd_cancel(message: Message, state: FSMContext) -> None:
     await state.clear()
     await message.answer("❌ Bekor qilindi.", reply_markup=main_keyboard())
-    await message.answer(await admin_home_text(), reply_markup=admin_keyboard())
+    await message.answer(await admin_home_text(), reply_markup=admin_keyboard(await build_admin_url()))
 
 
 @admin_router.message(Broadcast.waiting_message)
@@ -922,7 +982,7 @@ async def setup_commands(bot: Bot) -> None:
     for admin_id in config.ADMIN_IDS:
         try:
             await bot.set_my_commands(
-                user_commands + [BotCommand(command="admin", description="🛠 Admin panel"), BotCommand(command="excel", description="📥 Bazani Excel qilib olish"), BotCommand(command="yangilash", description="🔄 Botni yangilash")],
+                user_commands + [BotCommand(command="panel", description="🖥 Admin panel (sayt)"),BotCommand(command="admin", description="🛠 Admin panel"), BotCommand(command="excel", description="📥 Bazani Excel qilib olish"), BotCommand(command="yangilash", description="🔄 Botni yangilash")],
                 scope=BotCommandScopeChat(chat_id=admin_id),
             )
         except TelegramBadRequest:
@@ -940,7 +1000,7 @@ async def setup_commands(bot: Bot) -> None:
 # ======================================================================
 # Excel eksport: arizalar va foydalanuvchilar
 # ======================================================================
-ORDER_TYPES = {"ariza": "Telefon ariza", "kadastr": "Kadastr", "order": "Buyurtma"}
+ORDER_TYPES = {"ariza": "Telefon ariza", "zakaz": "Loyiha buyurtmasi", "kadastr": "Kadastr", "order": "Buyurtma"}
 
 
 async def build_excel() -> tuple[bytes, str, int, int]:
@@ -948,10 +1008,14 @@ async def build_excel() -> tuple[bytes, str, int, int]:
         orders = [dict(r) for r in await cur.fetchall()]
     async with db.conn.execute("SELECT * FROM users ORDER BY joined_at DESC") as cur:
         users = [dict(r) for r in await cur.fetchall()]
-    order_rows = [["№", "Sana", "Turi", "Ism", "Telefon", "Sotix", "Summa (so'm)", "Telegram ID", "Telegram havola"]]
+    order_rows = [["№", "Sana", "Turi", "Loyiha", "Ism", "Telefon", "Sotix", "Summa (so'm)", "Telegram ID", "Telegram havola"]]
     for o in orders:
+        try:
+            proj = json.loads(o["payload"] or "{}").get("project") or ""
+        except (TypeError, ValueError):
+            proj = ""
         order_rows.append([
-            o["id"], (o["created_at"] or "")[:16].replace("T", " "), ORDER_TYPES.get(o["order_type"], o["order_type"]),
+            o["id"], (o["created_at"] or "")[:16].replace("T", " "), ORDER_TYPES.get(o["order_type"], o["order_type"]), proj,
             o["name"] or "", o["phone"] or "", o["sotix"] or "", o["total"] or "", o["user_id"],
             f"tg://user?id={o['user_id']}",
         ])

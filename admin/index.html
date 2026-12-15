@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin panel · Hovli Uy 3D</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root { --brand: #0e3e34; --brand2: #16594b; --gold: #e9b949; --terra: #c2562f; --bg: #f5f1e8; --card: #fff; --ink: #1d2a27; --muted: #6b7a76; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: var(--ink); }
+    header { background: var(--brand); color: #fff; padding: 16px 16px 14px; position: sticky; top: 0; z-index: 5; }
+    header h1 { margin: 0; font-size: 18px; }
+    header p { margin: 4px 0 0; font-size: 12px; opacity: .8; }
+    main { padding: 12px; max-width: 760px; margin: 0 auto; }
+    .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .stat { background: var(--card); border-radius: 14px; padding: 12px; box-shadow: 0 1px 6px rgba(0,0,0,.06); }
+    .stat b { display: block; font-size: 24px; color: var(--brand); }
+    .stat span { font-size: 12px; color: var(--muted); }
+    .stat.hot b { color: var(--terra); }
+    h2 { font-size: 16px; margin: 18px 4px 8px; }
+    .tools { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .chip { border: 1.5px solid #d6e0dc; background: #fff; color: var(--brand); border-radius: 999px; padding: 7px 12px; font-weight: 700; font-size: 13px; }
+    .chip.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+    input[type=search] { width: 100%; padding: 11px 12px; border-radius: 12px; border: 1.5px solid #d6e0dc; font-size: 15px; margin-bottom: 8px; background: #fff; }
+    .order { background: var(--card); border-radius: 14px; padding: 12px; margin-bottom: 8px; box-shadow: 0 1px 6px rgba(0,0,0,.06); border-left: 5px solid var(--gold); }
+    .order.zakaz { border-left-color: var(--terra); }
+    .order.kadastr { border-left-color: #4f6fb3; }
+    .row1 { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+    .tag { font-weight: 800; color: var(--brand); }
+    .name { font-size: 16px; font-weight: 800; margin: 6px 0 2px; }
+    .proj { font-size: 13px; color: var(--terra); font-weight: 700; }
+    .phone { font-size: 15px; margin-top: 2px; }
+    .acts { display: flex; gap: 6px; margin-top: 10px; }
+    .acts a { flex: 1; text-align: center; text-decoration: none; padding: 10px; border-radius: 10px; font-weight: 800; font-size: 13px; }
+    .call { background: var(--terra); color: #fff; }
+    .tg { background: #e7f1ff; color: #1f5fb3; }
+    .empty, .note { text-align: center; color: var(--muted); font-size: 14px; padding: 24px 12px; }
+    .note { font-size: 12px; padding: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🛠 Admin panel</h1>
+    <p id="when">Hovli Uy 3D — buyurtmalar va arizalar</p>
+  </header>
+  <main>
+    <section class="stats" id="stats"></section>
+    <h2>📦 Buyurtmalar</h2>
+    <input type="search" id="q" placeholder="Ism, telefon yoki loyiha bo‘yicha qidirish">
+    <div class="tools" id="filters">
+      <button class="chip on" data-f="all">Hammasi</button>
+      <button class="chip" data-f="zakaz">🏠 Loyiha buyurtmasi</button>
+      <button class="chip" data-f="ariza">📱 Ariza</button>
+      <button class="chip" data-f="other">📝 Boshqa</button>
+    </div>
+    <div id="list"></div>
+    <p class="note">Yangi buyurtmalarni ko‘rish uchun botda <b>/panel</b> ni qayta bosing. Hammasini Excel qilib olish: <b>/excel</b>.</p>
+  </main>
+  <script>
+  (function () {
+    'use strict';
+    var tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor && tg.setHeaderColor('#0e3e34'); } catch (e) {} }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function decode() {
+      var m = /[#&]d=([A-Za-z0-9_-]+)/.exec(location.hash);
+      if (!m) return null;
+      try {
+        var b = m[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (b.length % 4) b += '=';
+        var bin = atob(b), bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+      } catch (e) { return null; }
+    }
+    var D = decode();
+    if (!D) {
+      document.getElementById('list').innerHTML = '<div class="empty">Bu sahifani Telegram botdagi <b>/panel</b> buyrug‘i (yoki /admin → «🖥 Admin panel») orqali oching.</div>';
+      return;
+    }
+    // Ma'lumotni manzil satridan olib tashlaymiz (ulashib yuborilmasin)
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    document.getElementById('when').textContent = 'Holat: ' + (D.t || '') + ' · Hovli Uy 3D';
+    var s = D.s || [];
+    var cards = [
+      [s[2], 'Jami buyurtma va arizalar', false], [s[3], 'Bugungi buyurtmalar', true],
+      [s[0], 'Botdagi foydalanuvchilar', false], [s[1], 'Bugun yangi kirganlar', false]
+    ];
+    document.getElementById('stats').innerHTML = cards.map(function (c) {
+      return '<div class="stat' + (c[2] && c[0] ? ' hot' : '') + '"><b>' + (c[0] || 0) + '</b><span>' + c[1] + '</span></div>';
+    }).join('');
+    var TYPES = { zakaz: '🏠 Loyiha buyurtmasi', ariza: '📱 Telefon ariza', kadastr: '🏛 Kadastr', order: '📝 Buyurtma' };
+    var orders = (D.o || []).map(function (o) { return { id: o[0], t: o[1], type: o[2], name: o[3], phone: o[4], proj: o[5], uid: o[6] }; });
+    var filter = 'all', query = '';
+    function render() {
+      var q = query.toLowerCase();
+      var list = orders.filter(function (o) {
+        if (filter === 'zakaz' && o.type !== 'zakaz') return false;
+        if (filter === 'ariza' && o.type !== 'ariza') return false;
+        if (filter === 'other' && (o.type === 'zakaz' || o.type === 'ariza')) return false;
+        if (q && (o.name + ' ' + o.phone + ' ' + o.proj).toLowerCase().indexOf(q) < 0) return false;
+        return true;
+      });
+      document.getElementById('list').innerHTML = list.length ? list.map(function (o) {
+        var tel = (o.phone || '').replace(/[^+\d]/g, '');
+        return '<article class="order ' + esc(o.type) + '">' +
+          '<div class="row1"><span class="tag">' + esc(TYPES[o.type] || o.type) + ' · #' + esc(o.id) + '</span><span>' + esc(o.t) + '</span></div>' +
+          '<div class="name">' + esc(o.name || 'Ismsiz') + '</div>' +
+          (o.proj ? '<div class="proj">🏡 ' + esc(o.proj) + '</div>' : '') +
+          '<div class="phone">📞 ' + esc(o.phone || '—') + '</div>' +
+          '<div class="acts">' + (tel ? '<a class="call" href="tel:' + esc(tel) + '">Qo‘ng‘iroq qilish</a>' : '') +
+          (tel ? '<a class="tg" href="https://t.me/' + esc(tel) + '" data-tg="1">Telegramda yozish</a>' : '') + '</div>' +
+          '</article>';
+      }).join('') : '<div class="empty">Hozircha bu bo‘limda buyurtma yo‘q.</div>';
+    }
+    document.getElementById('list').addEventListener('click', function (ev) {
+      var a = ev.target.closest('a'); if (!a || !tg) return;
+      if (a.getAttribute('data-tg')) { ev.preventDefault(); try { tg.openTelegramLink(a.href); } catch (e) { location.href = a.href; } }
+    });
+    document.getElementById('filters').addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-f]'); if (!b) return;
+      filter = b.getAttribute('data-f');
+      Array.prototype.forEach.call(document.querySelectorAll('[data-f]'), function (x) { x.classList.toggle('on', x === b); });
+      render();
+    });
+    document.getElementById('q').addEventListener('input', function (ev) { query = ev.target.value.trim(); render(); });
+    render();
+  })();
+  </script>
+</body>
+</html>
