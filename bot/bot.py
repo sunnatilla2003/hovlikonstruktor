@@ -65,6 +65,8 @@ BTN_OPEN = "🏠 3D Hovli-Uy Konstruktorini Ochish"
 BTN_CONTACT = "📞 Aloqa"
 BTN_KADASTR = "🏛 Kadastr ma'lumot"
 BTN_ABOUT = "ℹ️ Bot haqida"
+BTN_SHARE = "📱 Raqamimni yuborish"
+BTN_LEAD_CANCEL = "❌ Bekor qilish"
 
 MATERIAL_NAMES = {
     "gisht": "Pishgan g'isht",
@@ -383,10 +385,99 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
     )
     # Start bosilganda darhol Mini App ni ochadigan katta tugma
     await message.answer(
-        "👇 Konstruktorni ochish uchun bosing:",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="🏠 Hovli loyihalarini ochish", web_app=WebAppInfo(url=config.WEBAPP_URL))
-        ]]),
+        "👇 Uy namunalarini ko'ring yoki ariza qoldiring — o'zimiz qo'ng'iroq qilamiz:",
+        reply_markup=start_inline_keyboard(),
+    )
+
+
+def start_inline_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🏠 Hovli loyihalarini ochish", web_app=WebAppInfo(url=config.WEBAPP_URL))],
+        [InlineKeyboardButton(text="📝 Ariza qoldirish", callback_data="lead:start")],
+    ])
+
+
+# ----------------------------------------------------------------------
+# Ariza: mijoz bir bosishda telefon raqamini yuboradi, adminga xabar keladi
+# ----------------------------------------------------------------------
+def share_contact_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=BTN_SHARE, request_contact=True)],
+            [KeyboardButton(text=BTN_LEAD_CANCEL)],
+        ],
+        resize_keyboard=True,
+        one_time_keyboard=True,
+        input_field_placeholder="Pastdagi tugma bilan raqamingizni yuboring 👇",
+    )
+
+
+async def ask_for_contact(message: Message) -> None:
+    await message.answer(
+        "📝 <b>Ariza qoldirish</b>\n\n"
+        f"Pastdagi <b>«{BTN_SHARE}»</b> tugmasini bosing — raqamingiz bizga yetib boradi "
+        "va mutaxassisimiz o'zi sizga qo'ng'iroq qiladi.\n\n"
+        "<i>Raqamingiz faqat loyiha bo'yicha bog'lanish uchun ishlatiladi.</i>",
+        reply_markup=share_contact_keyboard(),
+    )
+
+
+@router.callback_query(F.data == "lead:start")
+async def cb_lead_start(call: CallbackQuery) -> None:
+    await call.answer()
+    await ask_for_contact(call.message)
+
+
+@router.message(Command("ariza"))
+async def cmd_lead(message: Message) -> None:
+    await ask_for_contact(message)
+
+
+@router.message(F.text == BTN_LEAD_CANCEL)
+async def lead_cancel(message: Message) -> None:
+    await message.answer("Bekor qilindi.", reply_markup=main_keyboard())
+    await message.answer("👇 Davom etish uchun:", reply_markup=start_inline_keyboard())
+
+
+@router.message(F.contact)
+async def on_contact(message: Message, bot: Bot) -> None:
+    c = message.contact
+    own = c.user_id is not None and c.user_id == message.from_user.id
+    phone = c.phone_number if c.phone_number.startswith("+") else "+" + c.phone_number
+    name = " ".join(x for x in [c.first_name, c.last_name] if x) or (message.from_user.full_name or "")
+    data = {"type": "ariza", "name": name, "phone": phone, "own_number": own}
+    order_id = await db.add_order(message.from_user.id, data)
+    u = message.from_user
+    uname = f" · @{e(u.username)}" if u.username else ""
+    admin_text = (
+        f"📱 <b>Yangi ariza #{order_id}</b>\n\n"
+        f"👤 {e(name)}{uname}\n"
+        f"📞 <b>{e(phone)}</b>" + ("" if own else " <i>(boshqa odamning raqami)</i>") + "\n"
+        f"🕒 {e(now_local().strftime('%Y-%m-%d %H:%M'))}\n\n"
+        "Mijoz mijoz sahifasini ko'rib, qo'ng'iroq kutyapti."
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="💬 Mijozga yozish", url=f"tg://user?id={u.id}")]])
+    delivered = 0
+    for admin_id in config.ADMIN_IDS:
+        try:
+            await bot.send_message(admin_id, admin_text, reply_markup=kb)
+            delivered += 1
+        except TelegramBadRequest:
+            try:
+                await bot.send_message(admin_id, admin_text)
+                delivered += 1
+            except Exception:
+                log.exception("Arizani adminga (%s) yuborib bo'lmadi", admin_id)
+        except Exception:
+            log.exception("Arizani adminga (%s) yuborib bo'lmadi", admin_id)
+    if delivered == 0:
+        log.error("Ariza #%s hech bir adminga yetkazilmadi!", order_id)
+    await message.answer(
+        f"✅ <b>Arizangiz qabul qilindi!</b> (№{order_id})\n\n"
+        f"📞 {e(phone)}\n"
+        "Mutaxassisimiz tez orada sizga qo'ng'iroq qiladi.\n"
+        f"Shoshilinch bo'lsa: <b>{e(config.PHONE_DISPLAY)}</b>",
+        reply_markup=main_keyboard(),
     )
 
 
@@ -398,7 +489,7 @@ async def cmd_help(message: Message) -> None:
         "1️⃣ Pastdagi <b>«🏠 Ochish»</b> tugmasini bosing — uy namunalari ochiladi.\n"
         "2️⃣ Namunani tanlang, hovlini aylantiring va 🎬 sayrni ko'ring.\n"
         "3️⃣ «Uy ichiga kirish · 360°» tugmasi bilan xonalarni ko'ring.\n"
-        "4️⃣ Yeringizga mos loyiha kerak bo'lsa, bizga qo'ng'iroq qiling.\n\n"
+        "4️⃣ Yeringizga mos loyiha kerak bo'lsa, <b>/ariza</b> yozing — raqamingizni bir bosishda yuborasiz, o'zimiz qo'ng'iroq qilamiz.\n\n"
         f"📞 Aloqa: <b>{e(config.PHONE_DISPLAY)}</b> ({e(config.PHONE_TEL)})",
         reply_markup=main_keyboard(),
     )
@@ -633,12 +724,13 @@ async def cb_orders(call: CallbackQuery) -> None:
     else:
         parts = ["📦 <b>Oxirgi 10 ta ariza</b>\n"]
         for r in rows:
-            icon = "🏛" if r["order_type"] == "kadastr" else "📝"
+            icon = {"kadastr": "🏛", "ariza": "📱"}.get(r["order_type"], "📝")
             created = r["created_at"][:16].replace("T", " ")
+            extra = "   📱 Telefon orqali ariza\n" if r["order_type"] == "ariza" else f"   📏 {fmt_num(r['sotix'])} sotix · 💰 {fmt_money(r['total'])}\n"
             parts.append(
                 f"{icon} <b>#{r['id']}</b> · {e(created)}\n"
                 f"   👤 {e(r['name'])} · 📱 {e(r['phone'])}\n"
-                f"   📏 {fmt_num(r['sotix'])} sotix · 💰 {fmt_money(r['total'])}\n"
+                + extra +
                 f'   💬 <a href="tg://user?id={r["user_id"]}">Telegram profil</a> · 🔎 /order_{r["id"]}'
             )
         text = "\n".join(parts)
@@ -804,9 +896,9 @@ fallback_router.message.filter(F.chat.type == "private")
 @fallback_router.message()
 async def on_unknown(message: Message) -> None:
     await message.answer(
-        f"👇 3D konstruktorni ochish uchun pastdagi <b>«{BTN_OPEN}»</b> tugmasini bosing.\n"
+        f"👇 Uy namunalarini ko'rish yoki ariza qoldirish uchun tugmani bosing.\n"
         f"📞 Savollar bo'lsa: <b>{e(config.PHONE_DISPLAY)}</b>",
-        reply_markup=main_keyboard(),
+        reply_markup=start_inline_keyboard(),
     )
 
 
@@ -815,7 +907,8 @@ async def on_unknown(message: Message) -> None:
 # ======================================================================
 async def setup_commands(bot: Bot) -> None:
     user_commands = [
-        BotCommand(command="start", description="🏠 3D konstruktorni ochish"),
+        BotCommand(command="start", description="🏠 Uy namunalarini ochish"),
+        BotCommand(command="ariza", description="📝 Ariza qoldirish (qo'ng'iroq qilamiz)"),
         BotCommand(command="help", description="ℹ️ Yordam"),
         BotCommand(command="contact", description="📞 Aloqa: " + config.PHONE_DISPLAY),
         BotCommand(command="kadastr", description="🏛 Kadastr va ruxsatnoma"),
