@@ -1025,6 +1025,127 @@
     return g;
   }
 
+  /* ---- Akfa (oq plastik profil) tashqi eshik ---- */
+  var AKFA_M = null;
+  function akfaMats() {
+    if (AKFA_M) return AKFA_M;
+    AKFA_M = {
+      pvc: new THREE.MeshStandardMaterial({ color: 0xf7f8f6, roughness: 0.28, metalness: 0.02 }),
+      gasket: new THREE.MeshStandardMaterial({ color: 0x2b2d2f, roughness: 0.8 }),
+      glass: new THREE.MeshStandardMaterial({ color: 0xcfe3ec, roughness: 0.12, metalness: 0.3, transparent: true, opacity: 0.55 }),
+      steel: new THREE.MeshStandardMaterial({ color: 0xd0d3d6, roughness: 0.25, metalness: 0.9 })
+    };
+    return AKFA_M;
+  }
+  function akfaDoorMesh(M, dW, dH, thick, axis) {
+    var A = akfaMats(), g = new THREE.Group(), t = thick + 0.06, P = 0.075, lt = 0.07;
+    function b(w, h, d, m, x, y, z) { var o = box(w, h, d, m, x, y, z); g.add(o); return o; }
+    // rama (profil)
+    b(dW + 0.14, P, t, A.pvc, 0, dH / 2 + 0.04 - P / 2 + 0.02, 0);
+    b(P, dH + 0.08, t, A.pvc, -dW / 2 - 0.07 + P / 2, 0, 0);
+    b(P, dH + 0.08, t, A.pvc, dW / 2 + 0.07 - P / 2, 0, 0);
+    // tabaqa: pastki to'liq panel, o'rta ko'ndalang, tepada oyna
+    var lw = dW - 0.04, lh = dH - 0.06, y0 = -lh / 2;
+    var panelH = lh * 0.42, glassH = lh - panelH - 0.24;
+    b(lw, 0.11, lt, A.pvc, 0, y0 + 0.055, 0);                              // pastki profil
+    b(lw - 0.2, panelH - 0.11, lt - 0.02, A.pvc, 0, y0 + 0.11 + (panelH - 0.11) / 2, 0); // sendvich panel
+    b(0.1, lh, lt, A.pvc, -lw / 2 + 0.05, 0, 0);
+    b(0.1, lh, lt, A.pvc, lw / 2 - 0.05, 0, 0);
+    b(lw, 0.12, lt, A.pvc, 0, y0 + panelH + 0.06, 0);                      // o'rta ko'ndalang
+    b(lw, 0.1, lt, A.pvc, 0, lh / 2 - 0.05, 0);                            // yuqori profil
+    b(lw - 0.2, glassH, 0.024, A.glass, 0, y0 + panelH + 0.12 + glassH / 2, 0);
+    // rezina zichlagich chizig'i
+    b(lw - 0.2, 0.012, lt + 0.004, A.gasket, 0, y0 + panelH + 0.12, 0);
+    b(lw - 0.2, 0.012, lt + 0.004, A.gasket, 0, lh / 2 - 0.1, 0);
+    // dastak va qulf plastinasi (ikki tomonda)
+    [1, -1].forEach(function (sd) {
+      b(0.035, 0.24, 0.012, A.steel, lw / 2 - 0.1, -0.02, sd * (lt / 2 + 0.006));
+      var lever = b(0.15, 0.022, 0.03, A.steel, lw / 2 - 0.16, 0.05, sd * (lt / 2 + 0.03));
+    });
+    if (axis === 'z') g.rotation.y = Math.PI / 2;
+    return g;
+  }
+
+  /* ---- O'zbekcha o'ymakor yog'och ichki eshik ---- */
+  function carvedDoorTexture() {
+    if (TEX_CACHE.carvedDoor) return TEX_CACHE.carvedDoor;
+    var Wc = 256, Hc = 560, c = makeCanvas(Wc, Hc), x = c.getContext('2d');
+    var base = '#6b4022', dark = '#3a2210', lite = '#a7703f';
+    x.fillStyle = base; x.fillRect(0, 0, Wc, Hc);
+    noise(x, Wc, Hc, 14);
+    // yog'och tolasi
+    x.globalAlpha = 0.18; x.strokeStyle = dark;
+    for (var i = 0; i < 70; i++) { x.beginPath(); var xx = Math.random() * Wc; x.moveTo(xx, 0); x.bezierCurveTo(xx + 6, Hc / 3, xx - 6, Hc * 2 / 3, xx + 3, Hc); x.stroke(); }
+    x.globalAlpha = 1;
+    function relief(fn) {            // o'yma: soya + yorug' qirra
+      x.save(); x.translate(2, 2); x.strokeStyle = dark; x.fillStyle = dark; fn(); x.restore();
+      x.save(); x.translate(-1, -1); x.strokeStyle = lite; x.fillStyle = lite; fn(); x.restore();
+    }
+    function star(cx, cy, r) {        // 8 burchakli yulduz (girih)
+      x.beginPath();
+      for (var k = 0; k < 16; k++) { var a = k * Math.PI / 8 - Math.PI / 2, rr = k % 2 ? r * 0.55 : r; x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+      x.closePath(); x.lineWidth = 3; x.stroke();
+      x.beginPath(); x.arc(cx, cy, r * 0.28, 0, Math.PI * 2); x.stroke();
+      for (var k2 = 0; k2 < 8; k2++) { var a2 = k2 * Math.PI / 4; x.beginPath(); x.moveTo(cx + Math.cos(a2) * r * 0.28, cy + Math.sin(a2) * r * 0.28); x.lineTo(cx + Math.cos(a2) * r * 0.55, cy + Math.sin(a2) * r * 0.55); x.stroke(); }
+    }
+    function islimi(x0, y0, w, h) {    // chekka bandidagi novda naqsh
+      x.lineWidth = 2.5;
+      for (var yy = y0; yy < y0 + h; yy += 22) {
+        x.beginPath(); x.moveTo(x0 + w / 2, yy); x.quadraticCurveTo(x0 + w, yy + 11, x0 + w / 2, yy + 22); x.quadraticCurveTo(x0, yy + 11, x0 + w / 2, yy); x.stroke();
+      }
+    }
+    // ikki tabaqa ko'rinishi
+    var half = Wc / 2;
+    [0, half].forEach(function (lx) {
+      relief(function () {
+        x.lineWidth = 4; x.strokeRect(lx + 10, 10, half - 20, Hc - 20);       // tabaqa ramkasi
+        islimi(lx + 14, 18, 16, Hc - 36); islimi(lx + half - 30, 18, 16, Hc - 36);
+        x.lineWidth = 3;
+        x.strokeRect(lx + 36, 30, half - 72, 150); star(lx + half / 2, 105, 40);       // yuqori panel
+        x.strokeRect(lx + 36, 200, half - 72, 160); star(lx + half / 2, 280, 44);      // o'rta panel
+        x.strokeRect(lx + 36, 380, half - 72, 150);                                     // pastki panel
+        star(lx + half / 2, 430, 22); star(lx + half / 2, 480, 22);
+      });
+    });
+    // o'rtadagi tutashuv va halqa dastaklar joyi
+    x.fillStyle = dark; x.fillRect(half - 2, 0, 4, Hc);
+    var t = new THREE.CanvasTexture(c);
+    t.anisotropy = 4;
+    return (TEX_CACHE.carvedDoor = t);
+  }
+  var UZ_M = null;
+  function uzDoorMats(M) {
+    if (UZ_M) return UZ_M;
+    var tx = carvedDoorTexture();
+    UZ_M = {
+      leaf: new THREE.MeshStandardMaterial({ map: tx, bumpMap: tx, bumpScale: 0.012, roughness: 0.62, color: 0xffffff }),
+      frame: new THREE.MeshStandardMaterial({ color: 0x4e2e17, roughness: 0.6 }),
+      ring: new THREE.MeshStandardMaterial({ color: 0xb08a3e, roughness: 0.35, metalness: 0.85 })
+    };
+    return UZ_M;
+  }
+  function uzbekDoorMesh(M, dW, dH, thick, axis) {
+    var U = uzDoorMats(M), g = new THREE.Group(), t = thick + 0.06;
+    var fr = 0.09;
+    g.add(box(dW + 0.18, fr, t + 0.02, U.frame, 0, dH / 2 + fr / 2 - 0.02, 0));   // kesakisi (tepa)
+    g.add(box(fr, dH + 0.06, t + 0.02, U.frame, -dW / 2 - fr / 2 + 0.03, 0, 0));
+    g.add(box(fr, dH + 0.06, t + 0.02, U.frame, dW / 2 + fr / 2 - 0.03, 0, 0));
+    // tepadagi o'ymakor peshtoq
+    var pk = new THREE.Mesh(new THREE.BoxGeometry(dW + 0.3, 0.16, t + 0.04), U.leaf);
+    pk.position.set(0, dH / 2 + 0.12, 0); g.add(pk);
+    var leaf = new THREE.Mesh(new THREE.BoxGeometry(dW - 0.04, dH - 0.04, t - 0.06), U.leaf);
+    leaf.castShadow = true; leaf.receiveShadow = true; g.add(leaf);
+    // halqa dastaklar (ikki tomonda)
+    [1, -1].forEach(function (sd) {
+      [-0.07, 0.07].forEach(function (ox) {
+        var r = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.008, 6, 16), U.ring);
+        r.position.set(ox, 0.02, sd * ((t - 0.06) / 2 + 0.01)); g.add(r);
+      });
+    });
+    if (axis === 'z') g.rotation.y = Math.PI / 2;
+    return g;
+  }
+
   /* To'g'ri chiziqli devor (eshik bo'shliqlari bilan) */
   function wallSegments(group, x0, z0, x1, z1, h, t, y0, mat, gaps) {
     var horiz = Math.abs(z1 - z0) < 1e-6;
@@ -1797,7 +1918,7 @@
         wallSegments(shell, q.wallX, -d / 2 - A + t, q.wallX, -d / 2 + t, H, t, 0, M.facade, A > 1.6 ? [{ c: dz, w: 1.0 }] : []);
         if (A > 1.6) {
           doorList.push({ h: false, at: q.wallX, c: dz, w: 1.0 });
-          var wd = doorMesh(M, 0.95, 2.1, t, 'z', M.wood);
+          var wd = akfaDoorMesh(M, 0.95, 2.1, t, 'z');
           wd.position.set(q.wallX, 1.05, dz);
           shell.add(wd);
         }
@@ -1815,7 +1936,7 @@
         if (r.wing) return;
         if (r.door) {
           // milliy uy: har bir xonaning ayvonga ochiladigan eshigi + ikki yonida deraza
-          var dd = doorMesh(M, 1.0, 2.1, t, 'x', M.wood);
+          var dd = akfaDoorMesh(M, 1.0, 2.1, t, 'x');
           dd.position.set((r.x0 + r.x1) / 2, 1.05, -d / 2 + t / 2);
           shell.add(dd);
           var rw2 = r.x1 - r.x0;
@@ -1828,7 +1949,7 @@
           return;
         }
         if (r.entry || (fi === 1 && r.terrace)) {
-          var dm = doorMesh(M, 1.0, 2.1, t, 'x', M.wood);
+          var dm = akfaDoorMesh(M, 1.0, 2.1, t, 'x');
           dm.position.set((r.x0 + r.x1) / 2, 1.05, -d / 2 + t / 2);
           shell.add(dm);
           if (r.terrace) {
@@ -1875,7 +1996,7 @@
         if (!horiz) return;
         wl.gaps.forEach(function (gp) {
           if (gp.w > 1.0) return;
-          var dm = doorMesh(M, gp.w - 0.05, 2.05, INNER_T - 0.04, 'x', M.woodLight);
+          var dm = uzbekDoorMesh(M, gp.w - 0.05, 2.05, INNER_T - 0.04, 'x');
           dm.position.set(gp.c, 1.03, wl.z0);
           dm.rotation.y = 0;
           interior.add(dm);
@@ -2027,7 +2148,7 @@
     wallSegments(cg, -closedW / 2, -d / 2 + t / 2, closedW / 2, -d / 2 + t / 2, H, t, 0, M.facade, []);
     wallSegments(cg, -closedW / 2 + t / 2, -d / 2 + t, -closedW / 2 + t / 2, d / 2 - t, H, t, 0, M.facade, []);
     wallSegments(cg, closedW / 2 - t / 2, -d / 2 + t, closedW / 2 - t / 2, d / 2 - t, H, t, 0, M.facade, [{ c: 0, w: 1.0 }]);
-    var dm = doorMesh(M, 0.95, 2.05, t, 'z', M.wood);
+    var dm = akfaDoorMesh(M, 0.95, 2.05, t, 'z');
     dm.position.set(closedW / 2 - t / 2, 1.03, 0);
     cg.add(dm);
     var wn = windowMesh(M, 1.1, 1.2, t, 'x');
