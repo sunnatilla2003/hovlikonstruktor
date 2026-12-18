@@ -441,6 +441,7 @@
     scene.add(sun.target);
 
     M = HovliModels.createMaterials();
+    if (window.HovliFX) { try { HovliFX.init({ renderer: renderer, scene: scene, camera: camera, sun: sun, hemi: hemi, amb: amb, el: el, poke: function () { needsRender = true; } }); } catch (e) { console.warn('fx', e); } }
     HovliModels.applyFacade(M, state.facade);
     HovliModels.applyRoof(M, state.roof);
 
@@ -450,6 +451,7 @@
       renderer.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      if (window.HovliFX && HovliFX.resize) HovliFX.resize(w, h);
       needsRender = true;
     };
     if (window.ResizeObserver) new ResizeObserver(onResize).observe(el);
@@ -498,7 +500,7 @@
     }
     var changed = tour ? false : controls.update();
     if (changed || needsRender) {
-      renderer.render(scene, camera);
+      if (window.HovliFX && HovliFX.on && !walk) HovliFX.render(); else renderer.render(scene, camera);
       needsRender = false;
     }
   }
