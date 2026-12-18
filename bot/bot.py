@@ -317,7 +317,9 @@ async def send_with_order_kb(bot: Bot, chat_id: int, text: str, data: dict, user
 
 
 def admin_keyboard(panel_url: str | None = None) -> InlineKeyboardMarkup:
-    top = [[InlineKeyboardButton(text="🖥 Admin panel (sayt)", web_app=WebAppInfo(url=panel_url))]] if panel_url else []
+    top = [[InlineKeyboardButton(text="🛠 To'liq konstruktor", web_app=WebAppInfo(url=FULL_URL))]]
+    if panel_url:
+        top.append([InlineKeyboardButton(text="🖥 Admin panel (sayt)", web_app=WebAppInfo(url=panel_url))])
     return InlineKeyboardMarkup(
         inline_keyboard=top + [
             [InlineKeyboardButton(text="📊 Statistika", callback_data="adm:stats")],
@@ -731,6 +733,16 @@ async def admin_home_text() -> str:
     )
 
 
+@admin_router.message(Command("konstruktor"))
+async def cmd_konstruktor(message: Message) -> None:
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🛠 To'liq konstruktorni ochish", web_app=WebAppInfo(url=FULL_URL))]])
+    await message.answer(
+        "🛠 <b>To'liq konstruktor</b> — barcha loyihalar, o'lcham, smeta, PDF, kadastr.\n"
+        f"Brauzerda: {e(FULL_URL)}\n\n<i>Bu faqat sizga ko'rinadi, mijozlarga bermang.</i>",
+        reply_markup=kb, disable_web_page_preview=True,
+    )
+
+
 @admin_router.message(Command("panel"))
 async def cmd_panel(message: Message) -> None:
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🖥 Admin panelni ochish", web_app=WebAppInfo(url=await build_admin_url()))]])
@@ -990,7 +1002,7 @@ async def setup_commands(bot: Bot) -> None:
     for admin_id in config.ADMIN_IDS:
         try:
             await bot.set_my_commands(
-                user_commands + [BotCommand(command="panel", description="🖥 Admin panel (sayt)"),BotCommand(command="admin", description="🛠 Admin panel"), BotCommand(command="excel", description="📥 Bazani Excel qilib olish"), BotCommand(command="yangilash", description="🔄 Botni yangilash")],
+                user_commands + [BotCommand(command="konstruktor", description="🛠 To'liq konstruktor"), BotCommand(command="panel", description="🖥 Admin panel (sayt)"),BotCommand(command="admin", description="🛠 Admin panel"), BotCommand(command="excel", description="📥 Bazani Excel qilib olish"), BotCommand(command="yangilash", description="🔄 Botni yangilash")],
                 scope=BotCommandScopeChat(chat_id=admin_id),
             )
         except TelegramBadRequest:
