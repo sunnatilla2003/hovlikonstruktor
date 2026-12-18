@@ -422,7 +422,6 @@ def start_inline_keyboard(user_id: int | None = None) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="📝 Ariza qoldirish", callback_data="lead:start")],
     ]
     if is_admin(user_id):
-        rows.insert(0, [InlineKeyboardButton(text="🛠 To'liq konstruktor (faqat siz)", web_app=WebAppInfo(url=FULL_URL))])
         rows.append([InlineKeyboardButton(text="🖥 Admin panel", callback_data="adm:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -1004,13 +1003,10 @@ async def setup_commands(bot: Bot) -> None:
     except TelegramBadRequest as ex:
         log.warning("Menyu tugmasini o'rnatib bo'lmadi: %s", ex)
         await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
-    # Admin chatida menyu tugmasi to'liq konstruktorni ochadi
+    # Admin chatida ham umumiy tugma (oldin alohida qo'yilgan bo'lsa, bekor qilinadi)
     for admin_id in config.ADMIN_IDS:
         try:
-            await bot.set_chat_menu_button(
-                chat_id=admin_id,
-                menu_button=MenuButtonWebApp(text="🛠 Konstruktor", web_app=WebAppInfo(url=FULL_URL)),
-            )
+            await bot.set_chat_menu_button(chat_id=admin_id, menu_button=MenuButtonDefault())
         except TelegramBadRequest as ex:
             log.warning("Admin menyu tugmasi (%s): %s", admin_id, ex)
 
