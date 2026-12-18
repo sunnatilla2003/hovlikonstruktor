@@ -1146,6 +1146,19 @@
     return g;
   }
 
+  /* Ikki qatlamli eshik: tashqarisi Akfa, xona ichi tomoni o'ymakor yog'och.
+     inSign: xona ichi lokal +z (1) yoki -z (-1) tomonda. */
+  function dualDoorMesh(M, dW, dH, thick, axis, inSign) {
+    var g = new THREE.Group();
+    var ak = akfaDoorMesh(M, dW, dH, 0.06, 'x');
+    ak.position.z = -inSign * (thick / 2 - 0.07);
+    var uz = uzbekDoorMesh(M, dW, dH, 0.04, 'x');
+    uz.position.z = inSign * (thick / 2 - 0.02);
+    g.add(ak, uz);
+    if (axis === 'z') g.rotation.y = Math.PI / 2;
+    return g;
+  }
+
   /* To'g'ri chiziqli devor (eshik bo'shliqlari bilan) */
   function wallSegments(group, x0, z0, x1, z1, h, t, y0, mat, gaps) {
     var horiz = Math.abs(z1 - z0) < 1e-6;
@@ -1918,7 +1931,7 @@
         wallSegments(shell, q.wallX, -d / 2 - A + t, q.wallX, -d / 2 + t, H, t, 0, M.facade, A > 1.6 ? [{ c: dz, w: 1.0 }] : []);
         if (A > 1.6) {
           doorList.push({ h: false, at: q.wallX, c: dz, w: 1.0 });
-          var wd = akfaDoorMesh(M, 0.95, 2.1, t, 'z');
+          var wd = dualDoorMesh(M, 0.95, 2.1, t, 'z', q.side < 0 ? -1 : 1);
           wd.position.set(q.wallX, 1.05, dz);
           shell.add(wd);
         }
@@ -1936,7 +1949,7 @@
         if (r.wing) return;
         if (r.door) {
           // milliy uy: har bir xonaning ayvonga ochiladigan eshigi + ikki yonida deraza
-          var dd = akfaDoorMesh(M, 1.0, 2.1, t, 'x');
+          var dd = dualDoorMesh(M, 1.0, 2.1, t, 'x', 1);
           dd.position.set((r.x0 + r.x1) / 2, 1.05, -d / 2 + t / 2);
           shell.add(dd);
           var rw2 = r.x1 - r.x0;
@@ -1949,7 +1962,7 @@
           return;
         }
         if (r.entry || (fi === 1 && r.terrace)) {
-          var dm = akfaDoorMesh(M, 1.0, 2.1, t, 'x');
+          var dm = dualDoorMesh(M, 1.0, 2.1, t, 'x', 1);
           dm.position.set((r.x0 + r.x1) / 2, 1.05, -d / 2 + t / 2);
           shell.add(dm);
           if (r.terrace) {

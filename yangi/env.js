@@ -389,6 +389,42 @@
   }
 
   /* ---- Odamlar ---- */
+  /* ---- Odam yuzi: ko'z, qorachiq, qosh, burun, lab, quloq, mo'ylov ---- */
+  var FACE_M = null;
+  function faceMats(e) {
+    if (FACE_M) return FACE_M;
+    FACE_M = {
+      skins: [0xd6a77a, 0xc8936a, 0xe0b48c, 0xb98560].map(function (c) { return mat(c, { roughness: 0.65 }); }),
+      white: mat(0xf7f3ee, { roughness: 0.3 }),
+      iris: mat(0x3b2716, { roughness: 0.25 }),
+      brow: mat(0x24170e, { roughness: 0.9 }),
+      lip: mat(0xa4554a, { roughness: 0.5 }),
+      blush: mat(0xd88f7a, { roughness: 0.7 })
+    };
+    return FACE_M;
+  }
+  function makeFace(e, fm, skin, o, i) {
+    var f = new THREE.Group(); f.position.set(0, 1.75, 0);
+    var eyeG = G('eyeW', function () { var g = new THREE.SphereGeometry(0.024, 10, 8); g.scale(1.15, 0.8, 0.6); return g; });
+    var irisG = G('iris', function () { return new THREE.SphereGeometry(0.0135, 8, 6); });
+    [-1, 1].forEach(function (sd) {
+      var ex = sd * 0.047, ey = 0.025, ez = 0.118;
+      f.add(M2(eyeG, fm.white, ex, ey, ez, false));
+      f.add(M2(irisG, fm.iris, ex, ey, ez + 0.011, false));
+      var br = M2(G('brow', function () { return new THREE.BoxGeometry(0.05, 0.009, 0.012); }), o.elder ? e.beard : fm.brow, ex, ey + 0.032, ez + 0.006, false);
+      br.rotation.z = sd * -0.12; f.add(br);
+      f.add(M2(G('hfEar', function () { var g = new THREE.SphereGeometry(0.026, 8, 6); g.scale(0.35, 1, 0.75); return g; }), skin, sd * 0.128, 0.005, -0.005, false));
+      if (o.female) f.add(M2(G('cheek', function () { var g = new THREE.SphereGeometry(0.02, 8, 6); g.scale(1, 0.7, 0.3); return g; }), fm.blush, sd * 0.07, -0.025, 0.105, false));
+    });
+    var nose = M2(G('nose', function () { var g = new THREE.ConeGeometry(0.018, 0.05, 8); g.rotateX(Math.PI / 2 + 0.35); return g; }), skin, 0, -0.008, 0.138, false);
+    f.add(nose);
+    f.add(M2(G('lips', function () { var g = new THREE.SphereGeometry(0.026, 10, 6); g.scale(1, 0.32, 0.45); return g; }), fm.lip, 0, -0.06, 0.118, false));
+    if (!o.female && !o.kid && !o.elder && i % 2 === 0) {
+      f.add(M2(G('mustache', function () { var g = new THREE.SphereGeometry(0.03, 10, 6); g.scale(1.25, 0.3, 0.45); return g; }), fm.brow, 0, -0.04, 0.124, false));
+    }
+    return f;
+  }
+
   function human(e, o) {
     o = o || {};
     var s = o.kid ? 0.62 : 1, i = o.i || 0;
@@ -416,16 +452,22 @@
     armL.rotation.z = 0.08; armR.rotation.z = -0.08;
     g2.add(armL, armR);
     g2.add(M2(sphereG('neck', 0.06, 1, 1.4, 1, 6, 4), e.skin, 0, 1.6, 0, false));
-    var head = M2(sphereG('head', 0.135, 1, 1.12, 1, 12, 10), e.skin, 0, 1.75, 0);
+    var fm = faceMats(e), skin = fm.skins[i % fm.skins.length];
+    var head = M2(sphereG('head', 0.135, 1, 1.12, 1, 14, 12), skin, 0, 1.75, 0);
     g2.add(head);
+    g2.add(makeFace(e, fm, skin, o, i));
     if (o.female) {
-      g2.add(M2(sphereG('romol', 0.155, 1, 1.05, 1.08, 12, 9), e.romol[i % e.romol.length], 0, 1.78, -0.025));
+      // ro'mol: boshning orqasi va tepasini o'raydi, yuz ochiq qoladi
+      g2.add(M2(G('romolOpen', function () { var gg = new THREE.SphereGeometry(0.158, 14, 10, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.78); gg.scale(1, 1.08, 1.06); return gg; }), e.romol[i % e.romol.length], 0, 1.775, -0.012));
+      g2.add(M2(G('romolBand', function () { return new THREE.TorusGeometry(0.128, 0.022, 6, 16, Math.PI); }), e.romol[i % e.romol.length], 0, 1.79, 0.035, false));
     } else {
       if (o.elder || i % 3 === 0) {
         g2.add(M2(G('doppi', function () { return new THREE.CylinderGeometry(0.125, 0.14, 0.1, 4); }), e.dopp, 0, 1.9, 0, false));
-        if (o.elder) g2.add(M2(sphereG('beard', 0.1, 1, 0.9, 0.7, 8, 6), e.beard, 0, 1.66, 0.08, false));
+        if (o.elder) g2.add(M2(sphereG('beard', 0.085, 1, 0.95, 0.6, 10, 8), e.beard, 0, 1.635, 0.085, false));
       } else {
-        g2.add(M2(sphereG('hair', 0.142, 1, 0.75, 1.02, 10, 6), e.hair, 0, 1.81, -0.01, false));
+        // soch: orqa va tepa, peshona ochiq
+        g2.add(M2(G('hairOpen', function () { var gg = new THREE.SphereGeometry(0.145, 14, 9, Math.PI / 2 + 0.7, Math.PI * 2 - 1.4, 0, Math.PI * 0.62); return gg; }), e.hair, 0, 1.765, -0.008, false));
+        g2.add(M2(G('fringe', function () { var gg = new THREE.SphereGeometry(0.143, 12, 6, Math.PI / 2 - 0.75, 1.5, 0, Math.PI * 0.2); return gg; }), e.hair, 0, 1.77, 0.0, false));
       }
     }
     if (o.stick) {
@@ -1343,5 +1385,5 @@
     return a;
   }
 
-  window.HovliEnv = { mats: materials, build: build, animate: animate, applyTime: applyTime, TIMES: TIMES, makeAnimal: makeAnimal, makeGentra: function () { return localCar(materials(), 'Gentra', 0); } };
+  window.HovliEnv = { makeHuman: function (o) { return human(materials(), o || {}); }, mats: materials, build: build, animate: animate, applyTime: applyTime, TIMES: TIMES, makeAnimal: makeAnimal, makeGentra: function () { return localCar(materials(), 'Gentra', 0); } };
 })();
