@@ -425,58 +425,184 @@
     return f;
   }
 
+  /* ==== Tabiiy 3D odam (v2): silliq tana, kiyim turlari, yuz; har odam 5 ta draw call ==== */
+  var HM = null;
+  function humMat() {
+    if (!HM) HM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0 });
+    return HM;
+  }
+  var _hc = new THREE.Color(), _hm = new THREE.Matrix4(), _hq = new THREE.Quaternion(), _he = new THREE.Euler(), _hv = new THREE.Vector3(), _hs = new THREE.Vector3();
+  function P(list, geo, color, x, y, z, rx, ry, rz, sx, sy, sz) {
+    _he.set(rx || 0, ry || 0, rz || 0); _hq.setFromEuler(_he);
+    _hv.set(x || 0, y || 0, z || 0); _hs.set(sx || 1, sy || sx || 1, sz || sx || 1);
+    list.push([geo, color, _hm.compose(_hv, _hq, _hs).clone()]);
+  }
+  function mergeParts(list) {
+    var n = 0, i;
+    var gs = list.map(function (p) { var g = p[0].index ? p[0].toNonIndexed() : p[0]; n += g.attributes.position.count; return g; });
+    var pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), o = 0;
+    var v = new THREE.Vector3(), nn = new THREE.Vector3(), nm = new THREE.Matrix3();
+    list.forEach(function (p, k) {
+      var g = gs[k], P_ = g.attributes.position, N_ = g.attributes.normal, m = p[2];
+      nm.getNormalMatrix(m); _hc.setHex(p[1]);
+      for (i = 0; i < P_.count; i++) {
+        v.fromBufferAttribute(P_, i).applyMatrix4(m); nn.fromBufferAttribute(N_, i).applyMatrix3(nm).normalize();
+        pos[o] = v.x; pos[o + 1] = v.y; pos[o + 2] = v.z; nor[o] = nn.x; nor[o + 1] = nn.y; nor[o + 2] = nn.z;
+        col[o] = _hc.r; col[o + 1] = _hc.g; col[o + 2] = _hc.b; o += 3;
+      }
+    });
+    var out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    out.computeBoundingSphere();
+    return out;
+  }
+  // umumiy geometriyalar (bir marta)
+  var HG = null;
+  function hg() {
+    if (HG) return HG;
+    function lathe(pts, seg, ps, pl) { return new THREE.LatheGeometry(pts.map(function (p) { return new THREE.Vector2(p[0], p[1]); }), seg || 18, ps || 0, pl || Math.PI * 2); }
+    HG = {
+      sph: new THREE.SphereGeometry(1, 16, 12), sphLo: new THREE.SphereGeometry(1, 10, 8),
+      cap: function (r, l) { var k = r + '_' + l; return HG['c' + k] || (HG['c' + k] = new THREE.CapsuleGeometry(r, l, 4, 10)); },
+      torsoM: lathe([[0.001, 0.9], [0.15, 0.91], [0.158, 1.0], [0.15, 1.1], [0.165, 1.24], [0.19, 1.37], [0.175, 1.44], [0.09, 1.49], [0.001, 1.5]]),
+      torsoF: lathe([[0.001, 0.9], [0.16, 0.91], [0.165, 0.98], [0.125, 1.1], [0.15, 1.24], [0.16, 1.33], [0.16, 1.41], [0.085, 1.47], [0.001, 1.48]]),
+      jacket: lathe([[0.168, 0.82], [0.168, 1.0], [0.16, 1.1], [0.176, 1.24], [0.2, 1.37], [0.185, 1.45], [0.1, 1.5]], 18, 0.42, Math.PI * 2 - 0.84),
+      coat: lathe([[0.25, 0.32], [0.215, 0.7], [0.18, 1.0], [0.17, 1.1], [0.182, 1.24], [0.205, 1.37], [0.19, 1.45], [0.1, 1.5]], 18, 0.36, Math.PI * 2 - 0.72),
+      chapan: lathe([[0.3, 0.3], [0.25, 0.7], [0.2, 1.0], [0.18, 1.1], [0.19, 1.24], [0.21, 1.37], [0.19, 1.45], [0.1, 1.5]], 18, 0.2, Math.PI * 2 - 0.4),
+      dress: lathe([[0.34, 0.3], [0.27, 0.6], [0.19, 0.9], [0.13, 1.08]], 18),
+      hips: lathe([[0.001, 0.8], [0.155, 0.82], [0.16, 0.92], [0.15, 1.0], [0.001, 1.0]]),
+      cyl: new THREE.CylinderGeometry(1, 1, 1, 16), torus: function (a) { return HG['t' + a] || (HG['t' + a] = new THREE.TorusGeometry(1, 0.2, 5, 14, a)); },
+      box: new THREE.BoxGeometry(1, 1, 1)
+    };
+    return HG;
+  }
+  var SKINS = [0xe2b48f, 0xd29d76, 0xeac3a1, 0xc08560];
+  var HAIRC = [0x1d140e, 0x3a2516, 0x5a3a22, 0x15110e];
+  function outfit(o, i) {
+    var r = i % 4;
+    if (o.kid) return { top: [0xf2c14e, 0x4fa3e0, 0xe86a5c, 0x6cc070][r], bottom: 0x2f4a78, long: false, hair: 'short', shoe: 0xffffff };
+    if (o.elder) return { chapan: [0x253a6e, 0x2d5a3c, 0x5b2a2a, 0x3a3a52][r], top: 0xf1eee6, bottom: 0x2b2b2b, long: true, hair: 'none', hat: 'doppi', beard: true, shoe: 0x1b1b1b };
+    if (o.female) return [
+      { top: 0xf1f1ef, bottom: 0x5a2be0, long: false, hair: 'wavy', shoe: 0xf5f5f5, earring: true },
+      { top: 0xffffff, sleeve: 0xf2c230, bottom: 0x5b8fd6, long: false, hair: 'long', hairC: 0x4a2c1a, shoe: 0x6a6f80 },
+      { top: 0x9d98c6, bottom: 0x5d5d62, long: false, hair: 'bob', hairC: 0x8a5a36, belt: 0x6b4a2e, shoe: 0x5a3a24 },
+      { top: 0xffffff, jacket: 0x4f6aa8, bottom: 0x3a2620, long: true, hair: 'long', hairC: 0x5a3a22, shoe: 0x2a1d18 },
+      { dress: [0xc2185b, 0x6a1b9a, 0x00838f, 0xe65100][(i >> 2) % 4], top: 0xc2185b, long: true, hair: 'romol', romol: [0xf5f5f5, 0xfbc02d, 0xd81b60, 0x1e88e5][(i >> 1) % 4], shoe: 0x2a1d18 }
+    ][i % 5];
+    return [
+      { top: 0xffffff, jacket: 0x1f2f5e, bottom: 0x334a63, long: true, hair: 'short', shoe: 0x1a1a1a },
+      { top: 0xffffff, jacket: 0x1c2333, bottom: 0x1c2333, long: true, hair: 'bald', belt: 0x111111, shoe: 0x111111 },
+      { top: 0xf5f5f5, coat: 0x6e4a33, bottom: 0x1d1d1f, long: true, hair: 'short', hat: 'fedora', tie: 0x151515, shoe: 0x0f0f0f },
+      { top: [0x3f8f5a, 0x2d6cb5, 0xb23a48][(i >> 2) % 3], bottom: 0x3a3f4a, long: true, hair: 'short', hat: i % 8 === 3 ? 'doppi' : null, mustache: true, shoe: 0x2a1d18 }
+    ][r];
+  }
   function human(e, o) {
     o = o || {};
-    var s = o.kid ? 0.62 : 1, i = o.i || 0;
-    var g = new THREE.Group();
-    var g2 = new THREE.Group(); g2.scale.set(s, s, s); g.add(g2);
-    var shirt = e.shirt[i % e.shirt.length];
-    var legG = G('hLeg', function () { return new THREE.CylinderGeometry(0.075, 0.065, 0.88, 7); });
-    var legL = limb(legG, e.pants, -0.1, 0.9, 0, 0.88), legR = limb(legG, e.pants, 0.1, 0.9, 0, 0.88);
-    g2.add(legL, legR);
-    [legL, legR].forEach(function (l) { l.add(M2(G('shoe', function () { return new THREE.BoxGeometry(0.13, 0.08, 0.24); }), e.tyre, 0, -0.86, 0.04)); });
-    if (o.female) {
-      g2.add(M2(G('dress', function () { return new THREE.CylinderGeometry(0.2, 0.42, 1.1, 10); }), e.atlas[i % e.atlas.length], 0, 0.95, 0));
-      g2.add(M2(G('torsoF', function () { return new THREE.CylinderGeometry(0.17, 0.2, 0.5, 10); }), e.atlas[i % e.atlas.length], 0, 1.38, 0));
-    } else if (o.elder) {
-      g2.add(M2(G('chapan', function () { return new THREE.CylinderGeometry(0.22, 0.36, 1.1, 10); }), e.chapan, 0, 1.0, 0));
-      g2.add(M2(G('belbog', function () { return new THREE.CylinderGeometry(0.235, 0.24, 0.08, 10); }), e.textile, 0, 1.2, 0, false));
+    var s = o.kid ? 0.62 : 1, i = o.i || 0, G_ = hg(), mat = humMat();
+    var F = outfit(o, i), skin = SKINS[i % SKINS.length], hairC = F.hairC || HAIRC[i % HAIRC.length];
+    if (o.elder) hairC = 0xdedad2;
+    var g = new THREE.Group(), g2 = new THREE.Group(); g2.scale.set(s, s, s); g.add(g2);
+    var B = [], S = G_.sph, SL = G_.sphLo;
+    // --- tana ---
+    if (F.dress) {
+      P(B, G_.dress, F.dress, 0, 0, 0, 0, 0, 0, 1, 1, 0.8);
+      P(B, G_.torsoF, F.dress, 0, 0, 0, 0, 0, 0, 1, 1, 0.72);
     } else {
-      g2.add(M2(G('torso', function () { return new THREE.CylinderGeometry(0.19, 0.22, 0.64, 10); }), shirt, 0, 1.23, 0));
+      P(B, G_.hips, F.bottom, 0, 0, 0, 0, 0, 0, 1, 1, 0.72);
+      P(B, o.female ? G_.torsoF : G_.torsoM, F.top, 0, 0, 0, 0, 0, 0, 1, 1, 0.68);
     }
-    var armG = G('hArm', function () { return new THREE.CylinderGeometry(0.058, 0.05, 0.6, 6); });
-    var armMat = o.female ? e.atlas[i % e.atlas.length] : (o.elder ? e.chapan : shirt);
-    var armL = limb(armG, armMat, -0.25, 1.5, 0, 0.6), armR = limb(armG, armMat, 0.25, 1.5, 0, 0.6);
-    var handG = sphereG('hand', 0.055, 1, 1, 1, 6, 5);
-    armL.add(M2(handG, e.skin, 0, -0.63, 0, false)); armR.add(M2(handG, e.skin, 0, -0.63, 0, false));
-    armL.rotation.z = 0.08; armR.rotation.z = -0.08;
-    g2.add(armL, armR);
-    g2.add(M2(sphereG('neck', 0.06, 1, 1.4, 1, 6, 4), e.skin, 0, 1.6, 0, false));
-    var fm = faceMats(e), skin = fm.skins[i % fm.skins.length];
-    var head = M2(sphereG('head', 0.135, 1, 1.12, 1, 14, 12), skin, 0, 1.75, 0);
-    g2.add(head);
-    g2.add(makeFace(e, fm, skin, o, i));
-    if (o.female) {
-      // ro'mol: boshning orqasi va tepasini o'raydi, yuz ochiq qoladi
-      g2.add(M2(G('romolOpen', function () { var gg = new THREE.SphereGeometry(0.158, 14, 10, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.78); gg.scale(1, 1.08, 1.06); return gg; }), e.romol[i % e.romol.length], 0, 1.775, -0.012));
-      g2.add(M2(G('romolBand', function () { return new THREE.TorusGeometry(0.128, 0.022, 6, 16, Math.PI); }), e.romol[i % e.romol.length], 0, 1.79, 0.035, false));
-    } else {
-      if (o.elder || i % 3 === 0) {
-        g2.add(M2(G('doppi', function () { return new THREE.CylinderGeometry(0.125, 0.14, 0.1, 4); }), e.dopp, 0, 1.9, 0, false));
-        if (o.elder) g2.add(M2(sphereG('beard', 0.085, 1, 0.95, 0.6, 10, 8), e.beard, 0, 1.635, 0.085, false));
-      } else {
-        // soch: orqa va tepa, peshona ochiq
-        g2.add(M2(G('hairOpen', function () { var gg = new THREE.SphereGeometry(0.145, 14, 9, Math.PI / 2 + 0.7, Math.PI * 2 - 1.4, 0, Math.PI * 0.62); return gg; }), e.hair, 0, 1.765, -0.008, false));
-        g2.add(M2(G('fringe', function () { var gg = new THREE.SphereGeometry(0.143, 12, 6, Math.PI / 2 - 0.75, 1.5, 0, Math.PI * 0.2); return gg; }), e.hair, 0, 1.77, 0.0, false));
+    if (F.belt) P(B, G_.torus(Math.PI * 2), F.belt, 0, 0.93, 0, Math.PI / 2, 0, 0, 0.158, 0.158, 0.12);
+    var outer = F.jacket ? G_.jacket : (F.coat ? G_.coat : (F.chapan ? G_.chapan : null));
+    var outerC = F.jacket || F.coat || F.chapan;
+    if (outer) {
+      P(B, outer, outerC, 0, 0, 0, 0, 0, 0, 1, 1, 0.74);
+      [-1, 1].forEach(function (sd) {   // yoqa (lapel)
+        P(B, G_.box, outerC, sd * 0.07, 1.36, 0.118, 0.25, 0, sd * 0.42, 0.05, 0.2, 0.012);
+      });
+      if (F.chapan) P(B, G_.torus(Math.PI * 2), e ? 0xb23a48 : 0xb23a48, 0, 1.04, 0, Math.PI / 2, 0, 0, 0.19, 0.19, 0.15);
+    }
+    if (F.tie) P(B, G_.box, F.tie, 0, 1.3, 0.112, 0, 0, 0, 0.035, 0.2, 0.01);
+    if (F.top === 0xffffff || F.top === 0xf5f5f5 || F.top === 0xf1eee6) P(B, G_.box, F.top, 0, 1.455, 0.06, 0.5, 0, 0, 0.12, 0.05, 0.05); // ko'ylak yoqasi
+    // bo'yin va bosh
+    P(B, G_.cap(0.045, 0.06), skin, 0, 1.52, 0.005);
+    var HY = 1.64, HR = 0.118;
+    P(B, S, skin, 0, HY, 0, 0, 0, 0, HR, HR * 1.13, HR * 0.98);
+    P(B, SL, skin, 0, HY - 0.075, 0.0, 0, 0, 0, 0.078, 0.06, 0.085);           // jag'/iyak
+    // yuz
+    [-1, 1].forEach(function (sd) {
+      var ex = sd * 0.041, ey = HY + 0.012, ez = 0.104;
+      P(B, S, 0xfaf8f5, ex, ey, ez, 0, 0, 0, 0.021, 0.018, 0.012);
+      P(B, SL, o.elder ? 0x4a3a2a : 0x4b2c17, ex, ey - 0.001, ez + 0.008, 0, 0, 0, 0.0125, 0.0125, 0.006);
+      P(B, SL, 0x0c0806, ex, ey - 0.001, ez + 0.012, 0, 0, 0, 0.0065, 0.0065, 0.004);
+      P(B, SL, 0xffffff, ex + 0.004, ey + 0.004, ez + 0.0145, 0, 0, 0, 0.0028, 0.0028, 0.002);
+      P(B, G_.torus(Math.PI * 0.75), o.elder ? 0xe8e6e0 : (F.hairC || hairC), ex, ey + 0.028, ez - 0.004, 0, 0, Math.PI * 0.125, 0.026, 0.026, 0.03); // qosh
+      if (o.female) {
+        P(B, G_.torus(Math.PI * 0.8), 0x1a120c, ex, ey + 0.002, ez + 0.004, 0, 0, Math.PI * 0.1, 0.023, 0.02, 0.02);   // kiprik
+        P(B, SL, 0xe39a8a, sd * 0.06, HY - 0.025, 0.1, 0, 0, 0, 0.018, 0.012, 0.006);                             // yonoq
       }
+      P(B, S, skin, sd * 0.117, HY + 0.005, -0.005, 0, 0, 0, 0.012, 0.028, 0.022);                                   // quloq
+      if (F.earring) P(B, G_.torus(Math.PI * 2), 0xd4a537, sd * 0.12, HY - 0.035, 0.0, 0, Math.PI / 2, 0, 0.012, 0.012, 0.02);
+    });
+    P(B, S, skin, 0, HY - 0.014, 0.112, 0, 0, 0, 0.014, 0.022, 0.02);                                               // burun
+    P(B, SL, o.female ? 0xc4566a : 0xa15a50, 0, HY - 0.05, 0.108, 0, 0, 0, 0.024, 0.008, 0.01);                          // lab
+    P(B, SL, o.female ? 0xd06a7c : 0xb4685c, 0, HY - 0.06, 0.105, 0, 0, 0, 0.02, 0.008, 0.01);
+    if (F.mustache && i % 2 === 0) P(B, SL, hairC, 0, HY - 0.036, 0.113, 0, 0, 0, 0.03, 0.009, 0.012);
+    if (F.beard) { P(B, S, 0xe8e6e0, 0, HY - 0.075, 0.05, 0.3, 0, 0, 0.075, 0.075, 0.06); P(B, SL, 0xe8e6e0, 0, HY - 0.036, 0.104, 0, 0, 0, 0.034, 0.01, 0.012); }
+    // soch
+    var hs = F.hair;
+    if (hs === 'short') P(B, S, hairC, 0, HY + 0.028, -0.012, -0.25, 0, 0, HR * 1.07, HR * 0.86, HR * 1.06);
+    if (hs === 'bald') { P(B, G_.torus(Math.PI * 1.1), hairC, 0, HY + 0.005, -0.01, Math.PI / 2, 0, Math.PI * 1.05, 0.118, 0.118, 0.15); }
+    if (hs === 'wavy' || hs === 'long' || hs === 'bob') {
+      P(B, S, hairC, 0, HY + 0.03, -0.012, -0.3, 0, 0, HR * 1.1, HR * 0.9, HR * 1.08);
+      if (hs === 'long') { P(B, S, hairC, 0, HY - 0.12, -0.06, 0, 0, 0, 0.13, 0.25, 0.07); [-1, 1].forEach(function (sd) { P(B, G_.cap(0.035, 0.18), hairC, sd * 0.11, HY - 0.08, 0.0, 0, 0, sd * 0.08); }); }
+      if (hs === 'bob') { P(B, S, hairC, 0, HY - 0.03, -0.035, 0, 0, 0, 0.14, 0.12, 0.11); }
+      if (hs === 'wavy') { for (var k = 0; k < 9; k++) { var a = Math.PI * (0.02 + k * 0.12); P(B, SL, hairC, Math.cos(a) * 0.118, HY - 0.06 + (k % 2) * 0.025, -Math.sin(a) * 0.1 - 0.025, 0, 0, 0, 0.05, 0.055, 0.05); } }
     }
-    if (o.stick) {
-      var st = M2(G('stick', function () { return new THREE.CylinderGeometry(0.025, 0.025, 1.7, 5); }), e.trunk, 0.0, -0.4, 0.12, false);
-      armR.add(st);
+    if (hs === 'romol') {
+      P(B, S, F.romol, 0, HY + 0.015, -0.02, -0.15, 0, 0, HR * 1.18, HR * 1.22, HR * 1.12);
+      P(B, S, F.romol, 0, HY - 0.12, -0.03, 0, 0, 0, 0.13, 0.1, 0.11);
+      P(B, G_.torus(Math.PI * 1.25), F.romol, 0, HY + 0.005, 0.03, 0, 0, Math.PI * -0.125, HR * 1.1, HR * 1.18, 0.12);
     }
-    g.userData = { legs: [legL, legR], arms: [armL, armR], kind: 'human', s: s };
+    if (F.hat === 'doppi') P(B, new THREE.CylinderGeometry(0.11, 0.122, 0.085, 4), 0x161616, 0, HY + 0.11, -0.005, 0, Math.PI / 4, 0);
+    if (F.hat === 'fedora') {
+      P(B, G_.cyl, 0x6b5340, 0, HY + 0.125, -0.005, 0, 0, 0, 0.098, 0.1, 0.11);
+      P(B, G_.cyl, 0x6b5340, 0, HY + 0.075, -0.005, 0, 0, 0, 0.19, 0.012, 0.19);
+      P(B, G_.cyl, 0x151515, 0, HY + 0.09, -0.005, 0, 0, 0, 0.1, 0.025, 0.112);
+    }
+    var body = new THREE.Mesh(mergeParts(B), mat); body.castShadow = true; body.receiveShadow = true;
+    g2.add(body);
+    // --- oyoqlar (yurganda tebranadi) ---
+    var legs = [-1, 1].map(function (sd) {
+      var L = [], legC = F.dress ? skin : F.bottom;
+      P(L, G_.cap(0.068, 0.36), F.dress ? legC : F.bottom, 0, -0.22, 0);
+      P(L, G_.cap(0.055, 0.34), legC, 0, -0.62, 0);
+      if (F.dress) P(L, G_.cap(0.05, 0.3), 0x3a2a20, 0, -0.66, 0, 0, 0, 0, 1.05, 0.9, 1.05);
+      P(L, S, F.shoe, 0, -0.88, 0.035, 0, 0, 0, 0.058, 0.045, 0.125);
+      var p = new THREE.Group(); p.position.set(sd * 0.085, 0.9, 0);
+      var m = new THREE.Mesh(mergeParts(L), mat); m.castShadow = true; p.add(m); g2.add(p);
+      return p;
+    });
+    // --- qo'llar ---
+    var sleeveC = F.jacket || F.coat || F.chapan || F.sleeve || (F.dress ? F.dress : F.top);
+    var arms = [-1, 1].map(function (sd) {
+      var A = [];
+      P(A, G_.cap(0.047, 0.22), sleeveC, 0, -0.14, 0);
+      P(A, G_.cap(0.04, 0.2), F.long ? sleeveC : skin, 0, -0.42, 0.01);
+      if (F.long) P(A, G_.cap(0.034, 0.04), skin, 0, -0.545, 0.012);
+      P(A, S, skin, 0, -0.6, 0.015, 0, 0, 0, 0.04, 0.055, 0.03);
+      P(A, S, skin, sd * -0.025, -0.585, 0.03, 0, 0, 0, 0.014, 0.024, 0.014);   // bosh barmoq
+      var p = new THREE.Group(); p.position.set(sd * 0.205, 1.42, 0);
+      var m = new THREE.Mesh(mergeParts(A), mat); m.castShadow = true; p.add(m); g2.add(p);
+      p.rotation.z = sd * 0.07;
+      return p;
+    });
+    if (o.stick) arms[1].add(M2(G('stick', function () { return new THREE.CylinderGeometry(0.025, 0.025, 1.7, 5); }), e.trunk, 0.0, -0.4, 0.12, false));
+    g.userData = { legs: legs, arms: [arms[0], arms[1]], kind: 'human', s: s };
     return g;
   }
+
   function walkPose(h, ph, amp) {
     var u = h.userData, sw = Math.sin(ph) * amp;
     u.legs[0].rotation.x = sw; u.legs[1].rotation.x = -sw;
