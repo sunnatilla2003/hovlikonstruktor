@@ -77,6 +77,9 @@ PROJECT_NAMES = {
 }
 PENDING_PROJECT: dict[int, str] = {}   # mijoz tanlagan loyiha (raqam kelguncha)
 ADMIN_PANEL_URL = os.getenv("ADMIN_PANEL_URL", "https://sunnatilla2003.github.io/hovlikonstruktor/admin/")
+# Mijozlar ko'radigan sahifa: faqat 2 namuna, 3D va 360° (o'lcham o'zgartirib bo'lmaydi).
+# .env dagi WEBAPP_URL dan qat'i nazar shu ishlatiladi.
+CLIENT_URL = os.getenv("CLIENT_URL", "https://sunnatilla2003.github.io/hovlikonstruktor/mijoz/")
 BTN_LEAD_CANCEL = "❌ Bekor qilish"
 
 MATERIAL_NAMES = {
@@ -271,7 +274,7 @@ def main_keyboard() -> ReplyKeyboardRemove:
 def _old_main_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=BTN_OPEN, web_app=WebAppInfo(url=config.WEBAPP_URL))],
+            [KeyboardButton(text=BTN_OPEN, web_app=WebAppInfo(url=CLIENT_URL))],
             [KeyboardButton(text=BTN_CONTACT), KeyboardButton(text=BTN_KADASTR)],
             [KeyboardButton(text=BTN_ABOUT)],
         ],
@@ -413,7 +416,7 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
 
 def start_inline_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🏠 Hovli loyihalarini ochish", web_app=WebAppInfo(url=config.WEBAPP_URL))],
+        [InlineKeyboardButton(text="🏠 Hovli loyihalarini ochish", web_app=WebAppInfo(url=CLIENT_URL))],
         [InlineKeyboardButton(text="📝 Ariza qoldirish", callback_data="lead:start")],
     ])
 
@@ -990,7 +993,7 @@ async def setup_commands(bot: Bot) -> None:
     # Yozish maydoni yonidagi menyu tugmasi ham Mini App ni ochadi
     try:
         await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(text="🏠 Ochish", web_app=WebAppInfo(url=config.WEBAPP_URL))
+            menu_button=MenuButtonWebApp(text="🏠 Ochish", web_app=WebAppInfo(url=CLIENT_URL))
         )
     except TelegramBadRequest as ex:
         log.warning("Menyu tugmasini o'rnatib bo'lmadi: %s", ex)
@@ -1169,7 +1172,7 @@ async def main() -> None:
 
     me = await bot.get_me()
     await setup_commands(bot)
-    log.info("Bot ishga tushdi: @%s | Mini App: %s | Adminlar: %s", me.username, config.WEBAPP_URL, config.ADMIN_IDS)
+    log.info("Bot ishga tushdi: @%s | Mijoz sahifasi: %s | Adminlar: %s", me.username, CLIENT_URL, config.ADMIN_IDS)
     updater = asyncio.create_task(auto_update_loop(bot))
 
     try:
