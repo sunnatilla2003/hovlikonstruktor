@@ -80,6 +80,8 @@ ADMIN_PANEL_URL = os.getenv("ADMIN_PANEL_URL", "https://sunnatilla2003.github.io
 # Mijozlar ko'radigan sahifa: faqat 2 namuna, 3D va 360° (o'lcham o'zgartirib bo'lmaydi).
 # .env dagi WEBAPP_URL dan qat'i nazar shu ishlatiladi.
 CLIENT_URL = os.getenv("CLIENT_URL", "https://sunnatilla2003.github.io/hovlikonstruktor/mijoz/")
+# Faqat admin (siz) ko'radigan to'liq konstruktor: barcha loyihalar, o'lcham, smeta, PDF.
+FULL_URL = os.getenv("FULL_URL", "https://sunnatilla2003.github.io/hovlikonstruktor/yangi/")
 BTN_LEAD_CANCEL = "❌ Bekor qilish"
 
 MATERIAL_NAMES = {
@@ -410,15 +412,19 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
     # Start bosilganda darhol Mini App ni ochadigan katta tugma
     await message.answer(
         "👇 Uy namunalarini ko'ring yoki ariza qoldiring — o'zimiz qo'ng'iroq qilamiz:",
-        reply_markup=start_inline_keyboard(),
+        reply_markup=start_inline_keyboard(message.from_user.id),
     )
 
 
-def start_inline_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
+def start_inline_keyboard(user_id: int | None = None) -> InlineKeyboardMarkup:
+    rows = [
         [InlineKeyboardButton(text="🏠 Hovli loyihalarini ochish", web_app=WebAppInfo(url=CLIENT_URL))],
         [InlineKeyboardButton(text="📝 Ariza qoldirish", callback_data="lead:start")],
-    ])
+    ]
+    if is_admin(user_id):
+        rows.insert(0, [InlineKeyboardButton(text="🛠 To'liq konstruktor (faqat siz)", web_app=WebAppInfo(url=FULL_URL))])
+        rows.append([InlineKeyboardButton(text="🖥 Admin panel", callback_data="adm:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 # ----------------------------------------------------------------------
@@ -461,7 +467,7 @@ async def cmd_lead(message: Message) -> None:
 @router.message(F.text == BTN_LEAD_CANCEL)
 async def lead_cancel(message: Message) -> None:
     await message.answer("Bekor qilindi.", reply_markup=main_keyboard())
-    await message.answer("👇 Davom etish uchun:", reply_markup=start_inline_keyboard())
+    await message.answer("👇 Davom etish uchun:", reply_markup=start_inline_keyboard(message.from_user.id))
 
 
 @router.message(F.contact)
@@ -966,7 +972,7 @@ async def on_unknown(message: Message) -> None:
     await message.answer(
         f"👇 Uy namunalarini ko'rish yoki ariza qoldirish uchun tugmani bosing.\n"
         f"📞 Savollar bo'lsa: <b>{e(config.PHONE_DISPLAY)}</b>",
-        reply_markup=start_inline_keyboard(),
+        reply_markup=start_inline_keyboard(message.from_user.id),
     )
 
 
@@ -998,6 +1004,15 @@ async def setup_commands(bot: Bot) -> None:
     except TelegramBadRequest as ex:
         log.warning("Menyu tugmasini o'rnatib bo'lmadi: %s", ex)
         await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
+    # Admin chatida menyu tugmasi to'liq konstruktorni ochadi
+    for admin_id in config.ADMIN_IDS:
+        try:
+            await bot.set_chat_menu_button(
+                chat_id=admin_id,
+                menu_button=MenuButtonWebApp(text="🛠 Konstruktor", web_app=WebAppInfo(url=FULL_URL)),
+            )
+        except TelegramBadRequest as ex:
+            log.warning("Admin menyu tugmasi (%s): %s", admin_id, ex)
 
 
 # ======================================================================
