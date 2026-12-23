@@ -19,6 +19,13 @@ import base64
 import hashlib
 import html
 import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import zlib
+from io import BytesIO
 from pathlib import Path
 import json
 import logging
@@ -55,6 +62,10 @@ from aiogram.types import (
     WebAppInfo,
 )
 
+from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.styles import Font, PatternFill
+
 import config
 
 logging.basicConfig(
@@ -66,7 +77,6 @@ log = logging.getLogger("hovli-bot")
 # O'zbekiston vaqti (UTC+5)
 TZ = timezone(timedelta(hours=5))
 
-BTN_OPEN = "🏠 3D Hovli-Uy Konstruktorini Ochish"
 BTN_CONTACT = "📞 Aloqa"
 BTN_KADASTR = "🏛 Kadastr ma'lumot"
 BTN_ABOUT = "ℹ️ Bot haqida"
@@ -75,7 +85,6 @@ PROJECT_NAMES = {
     "qishloq-uzun": "Uzun 4 xonali hovli",
     "qishloq-p": "П-shaklli 5 xonali hovli",
 }
-PENDING_PROJECT: dict[int, str] = {}   # mijoz tanlagan loyiha (raqam kelguncha)
 ADMIN_PANEL_URL = os.getenv("ADMIN_PANEL_URL", "https://sunnatilla2003.github.io/hovlikonstruktor/admin/")
 # Mijozlar ko'radigan sahifa: faqat 2 namuna, 3D va 360° (o'lcham o'zgartirib bo'lmaydi).
 # .env dagi WEBAPP_URL dan qat'i nazar shu ishlatiladi.
@@ -84,26 +93,16 @@ CLIENT_URL = os.getenv("CLIENT_URL", "https://sunnatilla2003.github.io/hovlikons
 FULL_URL = os.getenv("FULL_URL", "https://sunnatilla2003.github.io/hovlikonstruktor/yangi/")
 BTN_LEAD_CANCEL = "❌ Bekor qilish"
 
-MATERIAL_NAMES = {
-    "gisht": "Pishgan g'isht",
-    "blok": "Shlakoblok",
-    "sement": "Sement M400 (50 kg)",
-    "qum": "Qum",
-    "shagal": "Shag'al",
-    "armatura": "Armatura Ø12",
-    "tom": "Tom yopish (profnastil)",
-    "yogoch": "Yog'och / taxta",
-    "deraza": "Deraza",
-    "eshik": "Eshik",
-    "metall": "Metall profil",
-    "darvoza": "Darvoza + kalitka",
-    "tandir": "Tandir",
-    "kochat": "Ko'chat",
-    "loy_gisht": "Xom (loy) g'isht",
-    "shifer": "Shifer",
-    "darvoza_yogoch": "Darvoza (o'ymakor yog'och)",
-    "darvoza_kovka": "Darvoza (temir kovka)",
+# Buyurtma holatlari (admin tugma bilan o'zgartiradi)
+STATUS = {
+    "new": "🆕 Yangi",
+    "called": "☎️ Gaplashildi",
+    "deal": "✅ Kelishildi",
+    "lost": "❌ Rad etdi",
 }
+DUPLICATE_WINDOW = timedelta(minutes=10)     # shu vaqt ichida takror bosish yangi buyurtma emas
+REMIND_AFTER = timedelta(hours=2)            # "yangi" holatda qolgan buyurtma eslatiladi
+BACKUP_KEEP = 14                             # nechta kunlik nusxa saqlanadi
 
 
 # ======================================================================
@@ -131,6 +130,14 @@ def fmt_num(value) -> str:
 
 def fmt_money(value) -> str:
     return f"{fmt_num(round(float(value or 0)))} so'm"
+
+
+def load_payload(raw: str | None) -> dict:
+    try:
+        data = json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def is_admin(user_id: int | None) -> bool:
@@ -174,7 +181,38 @@ class Database:
             CREATE INDEX IF NOT EXISTS idx_users_joined ON users(joined_at);
             """
         )
+        await self._migrate()
         await self.conn.commit()
+
+    async def _migrate(self) -> None:
+        """Eski bazani ma'lumotini saqlagan holda yangi tuzilishga o'tkazadi."""
+        version = await self._scalar("PRAGMA user_version")
+        if version < 1:
+            if await self._scalar("SELECT COUNT(*) FROM orders"):
+                await self.backup(Path(self.path).resolve().parent / "nusxalar" / "yangilanishdan-oldin.db")
+            have = {r["name"] for r in await self._all("PRAGMA table_info(orders)")}
+            for column, ddl in {
+                "status": "TEXT NOT NULL DEFAULT 'new'",
+                "project": "TEXT NOT NULL DEFAULT ''",
+                "notified": "INTEGER NOT NULL DEFAULT 0",
+                "reminded": "INTEGER NOT NULL DEFAULT 0",
+            }.items():
+                if column not in have:
+                    await self.conn.execute(f"ALTER TABLE orders ADD COLUMN {column} {ddl}")
+            # eski buyurtmalar haqida qayta xabar yubormaymiz
+            await self.conn.execute("UPDATE orders SET notified = 1, reminded = 1")
+            for row in await self._all("SELECT id, payload FROM orders"):
+                project = load_payload(row["payload"]).get("project")
+                if project:
+                    await self.conn.execute("UPDATE orders SET project = ? WHERE id = ?", (str(project)[:80], row["id"]))
+            await self.conn.execute(
+                "CREATE TABLE IF NOT EXISTS pending_projects (user_id INTEGER PRIMARY KEY, project TEXT NOT NULL)"
+            )
+            await self.conn.execute("PRAGMA user_version = 1")
+
+    async def _all(self, sql: str, params: tuple = ()) -> list[aiosqlite.Row]:
+        async with self.conn.execute(sql, params) as cur:
+            return list(await cur.fetchall())
 
     async def close(self) -> None:
         if self.conn:
@@ -200,25 +238,75 @@ class Database:
         await self.conn.execute("UPDATE users SET is_blocked = ? WHERE user_id = ?", (int(blocked), user_id))
         await self.conn.commit()
 
-    async def add_order(self, user_id: int, data: dict) -> int:
-        cur = await self.conn.execute(
-            """
-            INSERT INTO orders (user_id, order_type, name, phone, sotix, total, payload, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                user_id,
-                str(data.get("type", "order")),
-                str(data.get("name", ""))[:100],
-                str(data.get("phone", ""))[:30],
-                float(data.get("sotix") or 0),
-                int(round(float(data.get("total") or 0))),
-                json.dumps(data, ensure_ascii=False),
-                now_local().isoformat(timespec="seconds"),
-            ),
+    # --- mijoz tanlagan loyiha (bot qayta ishga tushsa ham yo'qolmaydi)
+    async def set_pending(self, user_id: int, project: str) -> None:
+        await self.conn.execute(
+            "INSERT INTO pending_projects (user_id, project) VALUES (?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET project = excluded.project",
+            (user_id, project),
         )
         await self.conn.commit()
-        return cur.lastrowid
+
+    async def get_pending(self, user_id: int) -> str:
+        rows = await self._all("SELECT project FROM pending_projects WHERE user_id = ?", (user_id,))
+        return rows[0]["project"] if rows else ""
+
+    async def clear_pending(self, user_id: int) -> None:
+        await self.conn.execute("DELETE FROM pending_projects WHERE user_id = ?", (user_id,))
+        await self.conn.commit()
+
+    # --- buyurtmalar
+    async def add_order(self, user_id: int, name: str, phone: str, project: str = "", own_number: bool = True) -> tuple[int, bool]:
+        """(raqam, yangi_mi). Yaqinda xuddi shunday buyurtma bo'lsa, o'sha qaytadi."""
+        since = (now_local() - DUPLICATE_WINDOW).isoformat(timespec="seconds")
+        same = await self._all(
+            "SELECT id FROM orders WHERE user_id = ? AND phone = ? AND project = ? AND created_at >= ? ORDER BY id DESC LIMIT 1",
+            (user_id, phone, project, since),
+        )
+        if same:
+            return same[0]["id"], False
+        kind = "zakaz" if project else "ariza"
+        payload = {"type": kind, "name": name, "phone": phone, "own_number": own_number, "project": project}
+        cur = await self.conn.execute(
+            "INSERT INTO orders (user_id, order_type, name, phone, sotix, total, payload, created_at, project) "
+            "VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?)",
+            (user_id, kind, name[:100], phone[:30], json.dumps(payload, ensure_ascii=False),
+             now_local().isoformat(timespec="seconds"), project),
+        )
+        await self.conn.commit()
+        return cur.lastrowid, True
+
+    async def set_status(self, order_id: int, status: str) -> bool:
+        cur = await self.conn.execute("UPDATE orders SET status = ? WHERE id = ?", (status, order_id))
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def mark(self, order_id: int, flag: str) -> None:
+        assert flag in ("notified", "reminded")
+        await self.conn.execute(f"UPDATE orders SET {flag} = 1 WHERE id = ?", (order_id,))
+        await self.conn.commit()
+
+    async def undelivered(self) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM orders WHERE notified = 0 ORDER BY id LIMIT 20")
+
+    async def forgotten(self) -> list[aiosqlite.Row]:
+        limit = (now_local() - REMIND_AFTER).isoformat(timespec="seconds")
+        return await self._all(
+            "SELECT * FROM orders WHERE status = 'new' AND reminded = 0 AND notified = 1 AND created_at <= ? ORDER BY id LIMIT 20",
+            (limit,),
+        )
+
+    async def backup(self, target: Path) -> None:
+        """Bot ishlab turganda ham butun nusxa oladi (oddiy fayl ko'chirish buzuq nusxa berishi mumkin)."""
+        target.parent.mkdir(parents=True, exist_ok=True)
+        part = target.with_suffix(".part")
+        part.unlink(missing_ok=True)
+        dest = sqlite3.connect(part, check_same_thread=False)
+        try:
+            await self.conn.backup(dest)
+        finally:
+            dest.close()
+        part.replace(target)
 
     async def active_user_ids(self) -> list[int]:
         async with self.conn.execute("SELECT user_id FROM users WHERE is_blocked = 0") as cur:
@@ -243,22 +331,16 @@ class Database:
             "kadastr_total": await self._scalar("SELECT COUNT(*) FROM orders WHERE order_type = 'kadastr'"),
             "orders_today": await self._scalar("SELECT COUNT(*) FROM orders WHERE substr(created_at, 1, 10) = ?", (today,)),
             "orders_week": await self._scalar("SELECT COUNT(*) FROM orders WHERE created_at >= ?", (week,)),
-            "sum_total": await self._scalar("SELECT COALESCE(SUM(total), 0) FROM orders"),
+            "orders_new": await self._scalar("SELECT COUNT(*) FROM orders WHERE status = 'new'"),
+            "orders_deal": await self._scalar("SELECT COUNT(*) FROM orders WHERE status = 'deal'"),
         }
 
     async def get_order(self, order_id: int) -> aiosqlite.Row | None:
-        async with self.conn.execute(
-            "SELECT id, user_id, order_type, name, phone, sotix, total, payload, created_at FROM orders WHERE id = ?",
-            (order_id,),
-        ) as cur:
-            return await cur.fetchone()
+        rows = await self._all("SELECT * FROM orders WHERE id = ?", (order_id,))
+        return rows[0] if rows else None
 
     async def last_orders(self, limit: int = 10) -> list[aiosqlite.Row]:
-        async with self.conn.execute(
-            "SELECT id, user_id, order_type, name, phone, sotix, total, created_at FROM orders ORDER BY id DESC LIMIT ?",
-            (limit,),
-        ) as cur:
-            return list(await cur.fetchall())
+        return await self._all("SELECT * FROM orders ORDER BY id DESC LIMIT ?", (limit,))
 
 
 db = Database(config.DB_PATH)
@@ -268,22 +350,8 @@ db = Database(config.DB_PATH)
 # Klaviaturalar
 # ======================================================================
 def main_keyboard() -> ReplyKeyboardRemove:
-    # Pastki tugmalar olib tashlandi: Mini App faqat "🏠 Ochish" menyu tugmasi
-    # va /start dagi tugma orqali ochiladi.
+    """Oldingi pastki tugmalarni olib tashlaydi: Mini App menyu tugmasi va /start orqali ochiladi."""
     return ReplyKeyboardRemove()
-
-
-def _old_main_keyboard() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text=BTN_OPEN, web_app=WebAppInfo(url=CLIENT_URL))],
-            [KeyboardButton(text=BTN_CONTACT), KeyboardButton(text=BTN_KADASTR)],
-            [KeyboardButton(text=BTN_ABOUT)],
-        ],
-        resize_keyboard=True,
-        is_persistent=True,
-        input_field_placeholder="Pastdagi tugma orqali 3D konstruktorni oching 👇",
-    )
 
 
 def project_url(data: dict, pdf: bool = False) -> str | None:
@@ -293,27 +361,65 @@ def project_url(data: dict, pdf: bool = False) -> str | None:
         return None
     if not all(ch.isalnum() or ch in "-_" for ch in st):
         return None
-    base = config.WEBAPP_URL.split("#")[0].split("?")[0]
+    base = FULL_URL.split("#")[0].split("?")[0]
     return f"{base}?s={st}" + ("&pdf=1" if pdf else "")
 
 
-def order_keyboard(data: dict, user_id: int | None) -> InlineKeyboardMarkup | None:
-    rows = []
+def order_keyboard(row, with_profile: bool = True) -> InlineKeyboardMarkup:
+    """Buyurtma ostidagi tugmalar: holat, mijozga yozish, eski buyurtmalarda loyiha havolasi."""
+    oid = row["id"]
+    rows = [[
+        InlineKeyboardButton(text=("• " if row["status"] == key else "") + STATUS[key], callback_data=f"st:{oid}:{key}")
+        for key in ("called", "deal", "lost")
+    ]]
+    data = load_payload(row["payload"])
     url = project_url(data)
     if url:
         rows.append([InlineKeyboardButton(text="🏠 Mijoz loyihasini ochish (3D)", web_app=WebAppInfo(url=url))])
         rows.append([InlineKeyboardButton(text="📄 PDF (brauzerda)", url=project_url(data, pdf=True))])
-    if user_id:
-        rows.append([InlineKeyboardButton(text="💬 Mijozga yozish", url=f"tg://user?id={user_id}")])
-    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+    if with_profile:
+        rows.append([InlineKeyboardButton(text="💬 Mijozga yozish", url=f"tg://user?id={row['user_id']}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-async def send_with_order_kb(bot: Bot, chat_id: int, text: str, data: dict, user_id: int) -> None:
-    """Mijoz profiliga havola maxfiylik sababli rad etilsa, tugmasiz qayta yuboradi."""
+def order_text(row, title: str | None = None) -> str:
+    """Adminga ko'rinadigan buyurtma matni (xabar, eslatma va /order_N uchun bitta joyda)."""
+    data = load_payload(row["payload"])
+    head = title or {"zakaz": "🏠 Buyurtma", "ariza": "📱 Ariza", "kadastr": "🏛 Kadastr arizasi"}.get(row["order_type"], "📝 Buyurtma")
+    lines = [f"<b>{head} #{row['id']}</b> · {STATUS.get(row['status'], '')}", ""]
+    if row["project"]:
+        lines.append(f"🏡 Loyiha: <b>{e(row['project'])}</b>")
+    lines.append(f"👤 {e(row['name'] or 'Ismsiz')}")
+    lines.append(f"📞 <b>{e(row['phone'])}</b>" + ("" if data.get("own_number", True) else " <i>(boshqa odamning raqami)</i>"))
+    if row["sotix"]:
+        lines.append(f"📏 {fmt_num(row['sotix'])} sotix · 💰 {fmt_money(row['total'])}")
+    for key, icon in (("variants", "🧱"), ("comment", "📝")):
+        if data.get(key):
+            lines.append(f"{icon} {e(str(data[key])[:600])}")
+    lines.append(f"🕒 {e((row['created_at'] or '')[:16].replace('T', ' '))}")
+    return "\n".join(lines)
+
+
+async def send_order(bot: Bot, chat_id: int, row, title: str | None = None) -> None:
+    """Mijoz profiliga havola maxfiylik sababli rad etilsa, o'sha tugmasiz qayta yuboradi."""
     try:
-        await bot.send_message(chat_id, text, disable_web_page_preview=True, reply_markup=order_keyboard(data, user_id))
+        await bot.send_message(chat_id, order_text(row, title), reply_markup=order_keyboard(row))
     except TelegramBadRequest:
-        await bot.send_message(chat_id, text, disable_web_page_preview=True, reply_markup=order_keyboard(data, None))
+        await bot.send_message(chat_id, order_text(row, title), reply_markup=order_keyboard(row, with_profile=False))
+
+
+async def notify_admins(bot: Bot, row, title: str, flag: str) -> bool:
+    """Kamida bitta adminga yetib borsa, belgilab qo'yadi. Bormasa, fon vazifasi keyin qayta urinadi."""
+    delivered = False
+    for admin_id in config.ADMIN_IDS:
+        try:
+            await send_order(bot, admin_id, row, title)
+            delivered = True
+        except Exception as exc:  # tarmoq uzilishi, limit, admin /start bosmagan
+            log.warning("Buyurtma #%s adminga (%s) yetmadi: %s", row["id"], admin_id, exc)
+    if delivered:
+        await db.mark(row["id"], flag)
+    return delivered
 
 
 def admin_keyboard(panel_url: str | None = None) -> InlineKeyboardMarkup:
@@ -398,9 +504,9 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
     parts = (message.text or "").split(maxsplit=1)
     arg = parts[1].strip() if len(parts) > 1 else ""
     if arg.startswith("zakaz_"):
-        pid = arg[6:]
-        name = PROJECT_NAMES.get(pid, pid[:40])
-        PENDING_PROJECT[message.from_user.id] = name
+        name = PROJECT_NAMES.get(arg[6:])          # havoladagi begona matn bazaga tushmaydi
+        if name:
+            await db.set_pending(message.from_user.id, name)
         await ask_for_contact(message, name)
         return
     await message.answer(
@@ -457,16 +563,19 @@ async def ask_for_contact(message: Message, project: str | None = None) -> None:
 @router.callback_query(F.data == "lead:start")
 async def cb_lead_start(call: CallbackQuery) -> None:
     await call.answer()
+    await db.clear_pending(call.from_user.id)       # umumiy ariza — oldingi loyiha yopishib qolmasin
     await ask_for_contact(call.message)
 
 
 @router.message(Command("ariza"))
 async def cmd_lead(message: Message) -> None:
+    await db.clear_pending(message.from_user.id)
     await ask_for_contact(message)
 
 
 @router.message(F.text == BTN_LEAD_CANCEL)
 async def lead_cancel(message: Message) -> None:
+    await db.clear_pending(message.from_user.id)
     await message.answer("Bekor qilindi.", reply_markup=main_keyboard())
     await message.answer("👇 Davom etish uchun:", reply_markup=start_inline_keyboard(message.from_user.id))
 
@@ -475,43 +584,19 @@ async def lead_cancel(message: Message) -> None:
 async def on_contact(message: Message, bot: Bot) -> None:
     c = message.contact
     own = c.user_id is not None and c.user_id == message.from_user.id
-    phone = c.phone_number if c.phone_number.startswith("+") else "+" + c.phone_number
+    phone = "+" + "".join(ch for ch in c.phone_number if ch.isdigit())
     name = " ".join(x for x in [c.first_name, c.last_name] if x) or (message.from_user.full_name or "")
-    project = PENDING_PROJECT.pop(message.from_user.id, None)
-    data = {"type": "zakaz" if project else "ariza", "name": name, "phone": phone, "own_number": own}
-    if project:
-        data["project"] = project
-    order_id = await db.add_order(message.from_user.id, data)
-    u = message.from_user
-    uname = f" · @{e(u.username)}" if u.username else ""
-    admin_text = (
-        (f"🏠 <b>Yangi buyurtma #{order_id}</b>\n\n" if project else f"📱 <b>Yangi ariza #{order_id}</b>\n\n")
-        + (f"🏡 Loyiha: <b>{e(project)}</b>\n" if project else "") +
-        f"👤 {e(name)}{uname}\n"
-        f"📞 <b>{e(phone)}</b>" + ("" if own else " <i>(boshqa odamning raqami)</i>") + "\n"
-        f"🕒 {e(now_local().strftime('%Y-%m-%d %H:%M'))}\n\n"
-        "Mijoz mijoz sahifasini ko'rib, qo'ng'iroq kutyapti."
-    )
-    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="💬 Mijozga yozish", url=f"tg://user?id={u.id}")]])
-    delivered = 0
-    for admin_id in config.ADMIN_IDS:
-        try:
-            await bot.send_message(admin_id, admin_text, reply_markup=kb)
-            delivered += 1
-        except TelegramBadRequest:
-            try:
-                await bot.send_message(admin_id, admin_text)
-                delivered += 1
-            except Exception:
-                log.exception("Arizani adminga (%s) yuborib bo'lmadi", admin_id)
-        except Exception:
-            log.exception("Arizani adminga (%s) yuborib bo'lmadi", admin_id)
-    if delivered == 0:
-        log.error("Ariza #%s hech bir adminga yetkazilmadi!", order_id)
+    user_id = message.from_user.id
+    project = await db.get_pending(user_id)
+    order_id, is_new = await db.add_order(user_id, name, phone, project, own)
+    await db.clear_pending(user_id)
+    if is_new:
+        row = await db.get_order(order_id)
+        await notify_admins(bot, row, "🏠 Yangi buyurtma" if project else "📱 Yangi ariza", "notified")
     await message.answer(
-        f"✅ <b>{'Buyurtmangiz' if project else 'Arizangiz'} qabul qilindi!</b> (№{order_id})\n\n"
-        + (f"🏡 {e(project)}\n" if project else "") +
-        f"📞 {e(phone)}\n"
+        f"✅ <b>{'Buyurtmangiz' if project else 'Arizangiz'} {'qabul qilindi' if is_new else 'allaqachon qabul qilingan'}!</b> (№{order_id})\n\n"
+        + (f"🏡 {e(project)}\n" if project else "")
+        + f"📞 {e(phone)}\n"
         "Mutaxassisimiz tez orada sizga qo'ng'iroq qiladi.\n"
         f"Shoshilinch bo'lsa: <b>{e(config.PHONE_DISPLAY)}</b>",
         reply_markup=main_keyboard(),
@@ -540,7 +625,7 @@ async def cmd_contact(message: Message) -> None:
         "Katta loyihalar, individual 3D dizayn va to'liq chizmalar bo'yicha bizga murojaat qiling!\n\n"
         f"☎️ Telefon: <b>{e(config.PHONE_DISPLAY)}</b>\n"
         f"📲 Qo'ng'iroq uchun: {e(config.PHONE_TEL)}\n\n"
-        "Yoki 3D konstruktor ichidagi «📝 Loyihaga buyurtma berish» tugmasi orqali ariza qoldiring.",
+        "Yoki /ariza yozing — raqamingizni bir bosishda yuborasiz, o'zimiz qo'ng'iroq qilamiz.",
         reply_markup=main_keyboard(),
     )
 
@@ -557,137 +642,8 @@ async def cmd_kadastr(message: Message) -> None:
         "3️⃣ Qurilish tugagach, <b>DXM</b> (Davlat xizmatlari markazi) yoki <b>my.gov.uz</b> orqali "
         "binolarni kadastrga kiritib, <b>kadastr pasporti</b>ni rasmiylashtiring.\n\n"
         "⚠️ Ruxsatsiz qurilgan binolar kadastrga o'tkazilmaydi.\n\n"
-        "📑 Kadastrga o'tadigan rasmiy muhrli loyiha buyurtma qilish uchun konstruktordagi "
-        "«🏛 Kadastr» bo'limidan ariza yuboring yoki qo'ng'iroq qiling: "
+        "📑 Loyiha va kadastr bo'yicha maslahat uchun /ariza yozing yoki qo'ng'iroq qiling: "
         f"<b>{e(config.PHONE_DISPLAY)}</b>",
-        reply_markup=main_keyboard(),
-    )
-
-
-# ----------------------------------------------------------------------
-# Mini App dan kelgan ma'lumot (tg.sendData)
-# ----------------------------------------------------------------------
-def format_order_for_admin(data: dict, message: Message, order_id: int) -> str:
-    user = message.from_user
-    is_kadastr = data.get("type") == "kadastr"
-    title = "🏛 <b>KADASTR LOYIHASI ARIZASI</b>" if is_kadastr else "🆕 <b>YANGI LOYIHA BUYURTMASI</b>"
-
-    tg_link = f'<a href="tg://user?id={user.id}">{e(user.full_name)}</a>'
-    if user.username:
-        tg_link += f" (@{e(user.username)})"
-
-    lines = [
-        f"{title}  #{order_id}",
-        "━━━━━━━━━━━━━━━━━━",
-        f"👤 <b>Mijoz:</b> {e(data.get('name'))}",
-        f"📱 <b>Telefon:</b> {e(data.get('phone'))}",
-        f"💬 <b>Telegram:</b> {tg_link}",
-        "━━━━━━━━━━━━━━━━━━",
-        f"📏 <b>Yer:</b> {fmt_num(data.get('sotix'))} sotix "
-        f"({fmt_num(data.get('width'))} × {fmt_num(data.get('depth'))} m)",
-    ]
-    if data.get("project"):
-        lines.append(f"📁 <b>Loyiha:</b> {e(data.get('project'))}")
-    if data.get("house_type"):
-        house = e(data.get("house_type"))
-        if data.get("bedrooms"):
-            house += f", {fmt_num(data.get('bedrooms'))} yotoqxona"
-        if data.get("house_area"):
-            house += f", {fmt_num(data.get('house_area'))} m²"
-        lines.append(f"🏠 <b>Asosiy uy:</b> {house}")
-
-    buildings = data.get("buildings") or []
-    if isinstance(buildings, list) and buildings:
-        lines.append("🏗 <b>Tanlangan binolar:</b>")
-        lines.extend(f"   • {e(b)}" for b in buildings[:12])
-
-    design = []
-    if data.get("facade"):
-        design.append(f"fasad — {e(data['facade'])}")
-    if data.get("roof"):
-        design.append(f"tom — {e(data['roof'])}")
-    if data.get("wall_height"):
-        design.append(f"devor — {fmt_num(data['wall_height'])} m")
-    if design:
-        lines.append("🎨 <b>Dizayn:</b> " + ", ".join(design))
-    if data.get("variants"):
-        lines.append(f"🧱 <b>Variantlar:</b> {e(data.get('variants'))}")
-
-    materials = data.get("materials") or {}
-    if isinstance(materials, dict) and materials:
-        lines.append("━━━━━━━━━━━━━━━━━━")
-        lines.append("🧱 <b>Materiallar:</b>")
-        for key, value in materials.items():
-            name = MATERIAL_NAMES.get(key, key)
-            if isinstance(value, (list, tuple)) and len(value) >= 2:
-                lines.append(f"   • {e(name)}: {fmt_num(value[0])} {e(value[1])}")
-            else:
-                lines.append(f"   • {e(name)}: {fmt_num(value)}")
-
-    lines.append("━━━━━━━━━━━━━━━━━━")
-    categories = data.get("categories") or []
-    if isinstance(categories, list) and categories:
-        lines.append("📋 <b>Smeta bo'limlari:</b>")
-        for item in categories[:6]:
-            if isinstance(item, (list, tuple)) and len(item) >= 2:
-                lines.append(f"   • {e(item[0])}: {fmt_money(item[1])}")
-        lines.append(f"💰 <b>JAMI: {fmt_money(data.get('total'))}</b>")
-    else:
-        if data.get("materials_total") is not None:
-            lines.append(f"📦 Materiallar: {fmt_money(data.get('materials_total'))}")
-        if data.get("labor_total") is not None:
-            lines.append(f"👷 Ish haqi: {fmt_money(data.get('labor_total'))}")
-        if data.get("extra_total") is not None:
-            lines.append(f"🚚 Kutilmagan/transport: {fmt_money(data.get('extra_total'))}")
-        lines.append(f"💰 <b>JAMI (Korobka): {fmt_money(data.get('total'))}</b>")
-
-    if data.get("comment"):
-        lines.append("━━━━━━━━━━━━━━━━━━")
-        lines.append(f"📝 <b>Izoh:</b> {e(data.get('comment'))}")
-
-    lines.append(f"\n🕒 {now_local().strftime('%d.%m.%Y %H:%M')}")
-    text = "\n".join(lines)
-    return text[:4000]
-
-
-@router.message(F.web_app_data)
-async def on_webapp_data(message: Message, bot: Bot) -> None:
-    raw = message.web_app_data.data
-    try:
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            raise ValueError("JSON obyekt emas")
-    except (ValueError, json.JSONDecodeError):
-        log.warning("Noto'g'ri web_app_data: %r", raw[:200])
-        await message.answer(
-            "⚠️ Ma'lumotni o'qib bo'lmadi. Iltimos, qaytadan urinib ko'ring yoki "
-            f"<b>{e(config.PHONE_DISPLAY)}</b> raqamiga qo'ng'iroq qiling.",
-            reply_markup=main_keyboard(),
-        )
-        return
-
-    order_id = await db.add_order(message.from_user.id, data)
-    admin_text = format_order_for_admin(data, message, order_id)
-
-    delivered = 0
-    for admin_id in config.ADMIN_IDS:
-        try:
-            await send_with_order_kb(bot, admin_id, admin_text, data, message.from_user.id)
-            delivered += 1
-        except Exception:
-            log.exception("Buyurtmani adminga (%s) yuborib bo'lmadi", admin_id)
-
-    if delivered == 0:
-        log.error("Buyurtma #%s hech bir adminga yetkazilmadi! Admin botga /start bosganini tekshiring.", order_id)
-
-    is_kadastr = data.get("type") == "kadastr"
-    kind = "Kadastr loyihasi arizangiz" if is_kadastr else "Buyurtmangiz"
-    await message.answer(
-        f"✅ <b>{kind} qabul qilindi!</b> (№{order_id})\n\n"
-        f"👤 {e(data.get('name'))}, {e(data.get('phone'))}\n"
-        f"📏 {fmt_num(data.get('sotix'))} sotix · 💰 {fmt_money(data.get('total'))}\n\n"
-        "Mutaxassisimiz tez orada siz bilan bog'lanadi.\n"
-        f"Shoshilinch savollar uchun: 📞 <b>{e(config.PHONE_DISPLAY)}</b>",
         reply_markup=main_keyboard(),
     )
 
@@ -700,27 +656,27 @@ admin_router.message.filter(F.chat.type == "private", F.from_user.id.in_(config.
 admin_router.callback_query.filter(F.from_user.id.in_(config.ADMIN_IDS))
 
 
+PANEL_URL_LIMIT = 2000      # Telegram tugmasidagi havola juda uzun bo'lsa rad etilishi mumkin
+
+
 async def build_admin_url() -> str:
-    """Saytdagi admin panelga ma'lumotni havola ichida (#d=...) beramiz: u faqat sizning telefoningizda ochiladi."""
+    """Admin panel sahifasiga ma'lumot havolaning '#' qismida, siqilgan holda beriladi:
+    bu qism serverga yuborilmaydi, faqat adminning telefonida ochiladi."""
     st = await db.stats()
-    async with db.conn.execute("SELECT * FROM orders ORDER BY id DESC LIMIT 60") as cur:
-        rows = [dict(r) for r in await cur.fetchall()]
-    items = []
-    for o in rows:
-        try:
-            proj = json.loads(o["payload"] or "{}").get("project") or ""
-        except (TypeError, ValueError):
-            proj = ""
-        items.append([o["id"], (o["created_at"] or "")[:16].replace("T", " "), o["order_type"], (o["name"] or "")[:28],
-                      o["phone"] or "", proj[:30], o["user_id"]])
-    stats = [st["users_total"], st["users_today"], st["orders_total"], st["orders_today"], st["users_week"]]
+    items = [
+        [r["id"], (r["created_at"] or "")[:16].replace("T", " "), r["order_type"], (r["name"] or "")[:28],
+         r["phone"] or "", r["project"][:30], r["user_id"], r["status"]]
+        for r in await db.last_orders(60)
+    ]
+    stats = [st["users_total"], st["users_today"], st["orders_total"], st["orders_today"], st["orders_new"]]
     base = ADMIN_PANEL_URL.split("#")[0]
     while True:
-        raw = json.dumps({"s": stats, "o": items, "t": now_local().strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False, separators=(",", ":"))
-        url = base + "#d=" + base64.urlsafe_b64encode(raw.encode("utf-8")).decode().rstrip("=")
-        if len(url) <= 3800 or not items:
+        body = {"s": stats, "o": items, "n": st["orders_total"] + st["kadastr_total"], "t": now_local().strftime("%Y-%m-%d %H:%M")}
+        raw = zlib.compress(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode(), 9)
+        url = base + "#z=" + base64.urlsafe_b64encode(raw).decode().rstrip("=")
+        if len(url) <= PANEL_URL_LIMIT or not items:
             return url
-        items = items[: max(0, len(items) - 5)]
+        items = items[:-3]
 
 
 async def admin_home_text() -> str:
@@ -728,7 +684,7 @@ async def admin_home_text() -> str:
     return (
         "🛠 <b>Admin panel</b>\n\n"
         f"👥 Foydalanuvchilar: <b>{fmt_num(s['users_total'])}</b>\n"
-        f"📦 Buyurtmalar: <b>{fmt_num(s['orders_total'])}</b> · 🏛 Kadastr: <b>{fmt_num(s['kadastr_total'])}</b>\n\n"
+        f"📦 Buyurtmalar: <b>{fmt_num(s['orders_total'])}</b> · 🆕 Javob kutayotgan: <b>{fmt_num(s['orders_new'])}</b>\n\n"
         "Kerakli bo'limni tanlang:"
     )
 
@@ -782,7 +738,8 @@ async def cb_stats(call: CallbackQuery) -> None:
         f"   • Kadastr arizalari: <b>{fmt_num(s['kadastr_total'])}</b>\n"
         f"   • Bugun: <b>{fmt_num(s['orders_today'])}</b>\n"
         f"   • Oxirgi 7 kunda: <b>{fmt_num(s['orders_week'])}</b>\n"
-        f"   • Smetalar umumiy summasi: <b>{fmt_money(s['sum_total'])}</b>\n\n"
+        f"   • 🆕 Javob kutayotgan: <b>{fmt_num(s['orders_new'])}</b>\n"
+        f"   • ✅ Kelishilgan: <b>{fmt_num(s['orders_deal'])}</b>\n\n"
         f"🕒 {now_local().strftime('%d.%m.%Y %H:%M')}"
     )
     try:
@@ -798,29 +755,18 @@ async def cb_orders(call: CallbackQuery) -> None:
     if not rows:
         text = "📦 Hozircha buyurtmalar yo'q."
     else:
-        parts = ["📦 <b>Oxirgi 10 ta ariza</b>\n"]
+        parts = ["📦 <b>Oxirgi 10 ta ariza</b>"]
         for r in rows:
             icon = {"kadastr": "🏛", "ariza": "📱", "zakaz": "🏠"}.get(r["order_type"], "📝")
-            created = r["created_at"][:16].replace("T", " ")
-            try:
-                proj = json.loads(r["payload"] or "{}").get("project")
-            except (TypeError, ValueError):
-                proj = None
-            if r["order_type"] == "zakaz":
-                extra = f"   🏡 {e(proj)}\n"
-            elif r["order_type"] == "ariza":
-                extra = "   📱 Telefon orqali ariza\n"
-            else:
-                extra = f"   📏 {fmt_num(r['sotix'])} sotix · 💰 {fmt_money(r['total'])}\n"
             parts.append(
-                f"{icon} <b>#{r['id']}</b> · {e(created)}\n"
+                f"{icon} <b>#{r['id']}</b> · {e(r['created_at'][:16].replace('T', ' '))} · {STATUS.get(r['status'], '')}\n"
                 f"   👤 {e(r['name'])} · 📱 {e(r['phone'])}\n"
-                + extra +
-                f'   💬 <a href="tg://user?id={r["user_id"]}">Telegram profil</a> · 🔎 /order_{r["id"]}'
+                + (f"   🏡 {e(r['project'])}\n" if r["project"] else "")
+                + f"   🔎 /order_{r['id']}"
             )
-        text = "\n".join(parts)
+        text = "\n\n".join(parts)
     try:
-        await call.message.edit_text(text[:4000], reply_markup=back_keyboard(), disable_web_page_preview=True)
+        await call.message.edit_text(text, reply_markup=back_keyboard())
     except TelegramBadRequest:
         pass
     await call.answer()
@@ -833,24 +779,21 @@ async def cmd_order_detail(message: Message) -> None:
     if not row:
         await message.answer(f"#{order_id} raqamli buyurtma topilmadi.")
         return
+    await send_order(message.bot, message.chat.id, row)
+
+
+@admin_router.callback_query(F.data.regexp(r"^st:\d+:(called|deal|lost)$"))
+async def cb_status(call: CallbackQuery) -> None:
+    _, raw_id, status = call.data.split(":")
+    if not await db.set_status(int(raw_id), status):
+        await call.answer("Buyurtma topilmadi", show_alert=True)
+        return
+    row = await db.get_order(int(raw_id))
     try:
-        data = json.loads(row["payload"] or "{}")
-    except (TypeError, ValueError):
-        data = {}
-    lines = [
-        f"📝 <b>Buyurtma #{row['id']}</b> · {e(row['created_at'][:16].replace('T', ' '))}",
-        f"👤 {e(row['name'])} · 📱 {e(row['phone'])}",
-        f"📏 {fmt_num(row['sotix'])} sotix · 💰 {fmt_money(row['total'])}",
-    ]
-    if data.get("project"):
-        lines.append(f"📁 {e(data.get('project'))}")
-    if data.get("variants"):
-        lines.append(f"🧱 {e(data.get('variants'))}")
-    if data.get("comment"):
-        lines.append(f"📝 {e(data.get('comment'))}")
-    if not project_url(data):
-        lines.append("\n<i>Bu buyurtma eski versiyadan kelgan — loyiha havolasi yo'q.</i>")
-    await send_with_order_kb(message.bot, message.chat.id, "\n".join(lines), data, row["user_id"])
+        await call.message.edit_text(order_text(row), reply_markup=order_keyboard(row))
+    except TelegramBadRequest:
+        pass  # holat o'zgarmagan yoki xabar juda eski
+    await call.answer(STATUS[status])
 
 
 @admin_router.callback_query(F.data == "adm:broadcast")
@@ -1002,7 +945,7 @@ async def setup_commands(bot: Bot) -> None:
     for admin_id in config.ADMIN_IDS:
         try:
             await bot.set_my_commands(
-                user_commands + [BotCommand(command="konstruktor", description="🛠 To'liq konstruktor"), BotCommand(command="panel", description="🖥 Admin panel (sayt)"),BotCommand(command="admin", description="🛠 Admin panel"), BotCommand(command="excel", description="📥 Bazani Excel qilib olish"), BotCommand(command="yangilash", description="🔄 Botni yangilash")],
+                user_commands + [BotCommand(command="konstruktor", description="🛠 To'liq konstruktor"), BotCommand(command="panel", description="🖥 Admin panel (sayt)"),BotCommand(command="admin", description="🛠 Admin panel"), BotCommand(command="excel", description="📥 Bazani Excel qilib olish"), BotCommand(command="nusxa", description="💾 Baza nusxasini olish"), BotCommand(command="yangilash", description="🔄 Botni yangilash")],
                 scope=BotCommandScopeChat(chat_id=admin_id),
             )
         except TelegramBadRequest:
@@ -1034,14 +977,11 @@ async def build_excel() -> tuple[bytes, str, int, int]:
         orders = [dict(r) for r in await cur.fetchall()]
     async with db.conn.execute("SELECT * FROM users ORDER BY joined_at DESC") as cur:
         users = [dict(r) for r in await cur.fetchall()]
-    order_rows = [["№", "Sana", "Turi", "Loyiha", "Ism", "Telefon", "Sotix", "Summa (so'm)", "Telegram ID", "Telegram havola"]]
+    order_rows = [["№", "Sana", "Holati", "Turi", "Loyiha", "Ism", "Telefon", "Sotix", "Summa (so'm)", "Telegram ID", "Telegram havola"]]
     for o in orders:
-        try:
-            proj = json.loads(o["payload"] or "{}").get("project") or ""
-        except (TypeError, ValueError):
-            proj = ""
         order_rows.append([
-            o["id"], (o["created_at"] or "")[:16].replace("T", " "), ORDER_TYPES.get(o["order_type"], o["order_type"]), proj,
+            o["id"], (o["created_at"] or "")[:16].replace("T", " "), STATUS.get(o["status"], ""),
+            ORDER_TYPES.get(o["order_type"], o["order_type"]), o["project"],
             o["name"] or "", o["phone"] or "", o["sotix"] or "", o["total"] or "", o["user_id"],
             f"tg://user?id={o['user_id']}",
         ])
@@ -1053,34 +993,26 @@ async def build_excel() -> tuple[bytes, str, int, int]:
             "ha" if u["is_blocked"] else "",
         ])
     stamp = now_local().strftime("%Y-%m-%d_%H-%M")
-    try:
-        from io import BytesIO
-        from openpyxl import Workbook
-        from openpyxl.styles import Font, PatternFill
-        wb = Workbook()
-        for idx, (title, rows) in enumerate([("Arizalar", order_rows), ("Foydalanuvchilar", user_rows)]):
-            ws = wb.active if idx == 0 else wb.create_sheet()
-            ws.title = title
-            for row in rows:
-                ws.append(row)
-            for c in ws[1]:
-                c.font = Font(bold=True, color="FFFFFF")
-                c.fill = PatternFill("solid", fgColor="0E3E34")
-            for col in ws.columns:
-                width = max(len(str(c.value or "")) for c in col)
-                ws.column_dimensions[col[0].column_letter].width = min(45, max(10, width + 2))
-            ws.freeze_panes = "A2"
-        buf = BytesIO()
-        wb.save(buf)
-        return buf.getvalue(), f"hovli-baza_{stamp}.xlsx", len(orders), len(users)
-    except ImportError:
-        import csv
-        from io import StringIO
-        out = StringIO()
-        w = csv.writer(out, delimiter=";")
-        w.writerow(["ARIZALAR"]); w.writerows(order_rows); w.writerow([])
-        w.writerow(["FOYDALANUVCHILAR"]); w.writerows(user_rows)
-        return ("\ufeff" + out.getvalue()).encode("utf-8"), f"hovli-baza_{stamp}.csv", len(orders), len(users)
+    wb = Workbook()
+    for idx, (title, rows) in enumerate([("Arizalar", order_rows), ("Foydalanuvchilar", user_rows)]):
+        ws = wb.active if idx == 0 else wb.create_sheet()
+        ws.title = title
+        for row in rows:
+            ws.append([ILLEGAL_CHARACTERS_RE.sub("", v) if isinstance(v, str) else v for v in row])
+        for cells in ws.iter_rows():
+            for cell in cells:
+                if cell.data_type == "f":     # "=..." bilan boshlangan ism formula emas, matn
+                    cell.data_type = "s"
+        for c in ws[1]:
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor="0E3E34")
+        for col in ws.columns:
+            width = max(len(str(c.value or "")) for c in col)
+            ws.column_dimensions[col[0].column_letter].width = min(45, max(10, width + 2))
+        ws.freeze_panes = "A2"
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue(), f"hovli-baza_{stamp}.xlsx", len(orders), len(users)
 
 
 async def send_excel(bot: Bot, chat_id: int) -> None:
@@ -1104,101 +1036,202 @@ async def cb_excel(call: CallbackQuery, bot: Bot) -> None:
 
 
 # ======================================================================
-# Avtomatik yangilanish: GitHub'dagi yangi bot.py ni o'zi topib, qayta ishga tushadi.
-# start.bat qayta ishga tushganda yangi fayllarni yuklab oladi.
+# Fon vazifalari: yetib bormagan xabarlar, eslatma, kunlik nusxa
 # ======================================================================
-UPDATE_URL = "https://raw.githubusercontent.com/sunnatilla2003/hovlikonstruktor/main/bot/bot.py"
-UPDATE_EVERY = 10 * 60          # har 10 daqiqada tekshiradi
-RESTART_CODE = 3                # start.bat shu kod bilan darhol qayta ishga tushiradi
 BOT_DIR = Path(__file__).resolve().parent
-TRIED_FILE = BOT_DIR / ".update_tried"
+BACKUP_DIR = Path(config.DB_PATH).resolve().parent / "nusxalar"
+
+
+async def care_once(bot: Bot) -> None:
+    for row in await db.undelivered():
+        await notify_admins(bot, row, "🏠 Yangi buyurtma" if row["project"] else "📱 Yangi ariza", "notified")
+    if 9 <= now_local().hour < 21:                    # tunda bezovta qilmaymiz
+        for row in await db.forgotten():
+            await notify_admins(bot, row, "⏰ Javob kutyapti", "reminded")
+    today = BACKUP_DIR / f"bot-{now_local():%Y-%m-%d}.db"
+    if not today.exists():
+        await db.backup(today)
+        for old in sorted(BACKUP_DIR.glob("bot-*.db"))[:-BACKUP_KEEP]:
+            old.unlink()
+        log.info("Baza nusxasi olindi: %s", today.name)
+
+
+async def care_loop(bot: Bot) -> None:
+    while True:
+        try:
+            await care_once(bot)
+        except Exception:
+            log.exception("Fon vazifasida xato")
+        await asyncio.sleep(60)
+
+
+@admin_router.message(Command("nusxa"))
+async def cmd_backup(message: Message, bot: Bot) -> None:
+    target = BACKUP_DIR / "hozirgi.db"
+    await db.backup(target)
+    await bot.send_document(
+        message.chat.id,
+        BufferedInputFile(target.read_bytes(), filename=f"hovli-baza_{now_local():%Y-%m-%d_%H-%M}.db"),
+        caption="💾 Baza nusxasi. Unda mijozlarning telefon raqamlari bor — hech kimga yubormang.",
+    )
+
+
+# ======================================================================
+# Avtomatik yangilanish. GitHub'dagi yangi versiya avval alohida papkada sinab
+# ko'riladi (bot.py --selftest); faqat sinovdan o'tsa o'rnatiladi.
+# ======================================================================
+UPDATE_BASE = "https://raw.githubusercontent.com/sunnatilla2003/hovlikonstruktor/main/bot/"
+UPDATE_FILES = ("bot.py", "config.py", "requirements.txt")
+UPDATE_EVERY = 10 * 60
+RESTART_CODE = 3                 # start.bat shu kod bilan darhol qayta ishga tushiradi
+REJECTED_FILE = BOT_DIR / ".update_rejected"
 STARTED_AT = datetime.now(timezone.utc)
+_restart = False
 
 
-def _sha(data: bytes) -> str:
-    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+def _norm(data: bytes) -> bytes:
+    return data.replace(b"\r\n", b"\n")
 
 
-async def check_update() -> str | None:
-    """Yangi versiya bo'lsa, uning hashini qaytaradi."""
+async def download_update() -> dict[str, bytes] | None:
+    """Mahalliy fayllardan farq qilsa, yangi fayllar; aks holda None."""
     import aiohttp
+
+    files: dict[str, bytes] = {}
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as s:
-            async with s.get(UPDATE_URL, params={"t": str(int(datetime.now().timestamp()))}) as r:
-                if r.status != 200:
-                    return None
-                remote = await r.read()
-    except Exception as ex:
-        log.info("Yangilanishni tekshirib bo'lmadi: %s", ex)
+            for name in UPDATE_FILES:
+                async with s.get(UPDATE_BASE + name, params={"t": str(int(datetime.now().timestamp()))}) as r:
+                    if r.status != 200:
+                        return None
+                    files[name] = _norm(await r.read())
+    except Exception as exc:
+        log.info("Yangilanishni tekshirib bo'lmadi: %s", exc)
         return None
-    if len(remote) < 5000:
-        return None
-    try:
-        compile(remote, "bot.py", "exec")           # buzuq fayl bilan qayta ishga tushmaymiz
-    except SyntaxError:
-        log.warning("GitHub'dagi bot.py da xato bor — yangilanmadi.")
-        return None
-    local = (BOT_DIR / "bot.py").read_bytes()
-    h = _sha(remote)
-    if h == _sha(local):
-        return None
-    if TRIED_FILE.exists() and TRIED_FILE.read_text().strip() == h:
-        return None                                  # bu versiyani allaqachon sinab ko'rganmiz
-    return h
+    current = {n: _norm((BOT_DIR / n).read_bytes()) if (BOT_DIR / n).exists() else b"" for n in UPDATE_FILES}
+    return None if files == current else files
 
 
-async def restart_for_update(bot: Bot, h: str) -> None:
-    TRIED_FILE.write_text(h)
+def install_update(files: dict[str, bytes]) -> bool:
+    """Sinovdan o'tkazib, atomar almashtiradi. O'tmasa — eski versiya qoladi."""
+    digest = hashlib.sha256(b"\0".join(files[n] for n in UPDATE_FILES)).hexdigest()
+    if REJECTED_FILE.exists() and REJECTED_FILE.read_text().strip() == digest:
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, data in files.items():
+            (Path(tmp) / name).write_bytes(data)
+        run = lambda *a: subprocess.run([sys.executable, *a], cwd=tmp, capture_output=True, text=True, timeout=300)  # noqa: E731
+        pip = run("-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", "requirements.txt")
+        if pip.returncode != 0:                       # internet uzilgan bo'lishi mumkin: keyin yana urinamiz
+            log.warning("Kutubxonalar o'rnatilmadi, yangilanish keyinga qoldirildi: %s", pip.stderr[-500:])
+            return False
+        test = run("bot.py", "--selftest")
+    if test.returncode != 0:
+        log.error("Yangi versiya sinovdan o'tmadi, eskisi qoldi:\n%s", (test.stderr or test.stdout)[-1500:])
+        REJECTED_FILE.write_text(digest)
+        return False
+    for name, data in files.items():
+        target = BOT_DIR / name
+        if target.exists():
+            (BOT_DIR / (name + ".bak")).write_bytes(target.read_bytes())
+        part = BOT_DIR / (name + ".part")
+        part.write_bytes(data)
+        part.replace(target)
+    return True
+
+
+async def update_now(bot: Bot, dp: Dispatcher) -> str:
+    """'yangi' — o'zgarish yo'q, 'rad' — sinovdan o'tmadi, 'ok' — o'rnatildi, bot qayta ishga tushadi."""
+    global _restart
+    files = await download_update()
+    if not files:
+        return "yangi"
+    if not await asyncio.to_thread(install_update, files):
+        return "rad"
     for admin_id in config.ADMIN_IDS:
         try:
-            await bot.send_message(admin_id, "🔄 Bot yangilanmoqda… 10–20 soniyada qayta ishga tushadi.")
+            await bot.send_message(admin_id, "🔄 Bot yangilandi, 10–20 soniyada qayta ishga tushadi.")
         except Exception:
             pass
-    log.info("Yangi versiya topildi, qayta ishga tushirilmoqda.")
-    await asyncio.sleep(1)
-    os._exit(RESTART_CODE)
+    _restart = True
+    task = asyncio.create_task(dp.stop_polling())     # ishlayotgan xabarlar tugatilib, baza to'g'ri yopiladi
+    _background_tasks.add(task)
+    return "ok"
 
 
-async def auto_update_loop(bot: Bot) -> None:
+async def auto_update_loop(bot: Bot, dp: Dispatcher) -> None:
     await asyncio.sleep(30)
     while True:
-        h = await check_update()
-        if h:
-            await restart_for_update(bot, h)
+        try:
+            await update_now(bot, dp)
+        except Exception:
+            log.exception("Yangilanishda xato")
         await asyncio.sleep(UPDATE_EVERY)
 
 
 @admin_router.message(Command("yangilash"))
-async def cmd_update_now(message: Message, bot: Bot) -> None:
+async def cmd_update_now(message: Message, bot: Bot, dispatcher: Dispatcher) -> None:
     if message.date < STARTED_AT:
-        return                                       # qayta ishga tushishdan oldingi buyruq
+        return                                        # qayta ishga tushishdan oldingi buyruq
     await message.answer("🔎 Yangilanish tekshirilmoqda…")
-    h = await check_update()
-    if not h:
+    result = await update_now(bot, dispatcher)
+    if result == "yangi":
         await message.answer("✅ Bot eng so'nggi versiyada.")
-        return
-    await restart_for_update(bot, h)
+    elif result == "rad":
+        await message.answer("⚠️ Yangi versiya sinovdan o'tmadi. Bot hozirgi versiyada ishlayveradi.")
+
+
+# ======================================================================
+def build_dispatcher() -> Dispatcher:
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.message.outer_middleware(UserTrackingMiddleware())
+    dp.callback_query.outer_middleware(UserTrackingMiddleware())
+    # Tartib muhim: admin -> asosiy -> noma'lum xabarlar
+    dp.include_routers(admin_router, router, fallback_router)
+    return dp
+
+
+async def selftest() -> None:
+    """Yangi versiyani internetsiz va haqiqiy bazaga tegmasdan tekshiradi."""
+    global db
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Database(str(Path(tmp) / "t.db"))
+        await db.connect()
+        try:
+            order_id, _ = await db.add_order(1, "Sinov", "+998000000000", next(iter(PROJECT_NAMES.values())))
+            row = await db.get_order(order_id)
+            order_text(row), order_keyboard(row), await admin_home_text(), await build_admin_url(), await build_excel()
+            build_dispatcher()
+        finally:
+            await db.close()
+    print("selftest ok")
+
+
+def lock_single_instance() -> socket.socket | None:
+    """Shu kompyuterda ikkinchi bot ochilsa, ikkalasi xabar talashadi — ikkinchisini to'xtatamiz."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", 47813))
+        s.listen(1)
+        return s
+    except OSError:
+        s.close()
+        return None
 
 
 async def main() -> None:
     await db.connect()
-    bot = Bot(token=config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    dp = Dispatcher(storage=MemoryStorage())
-
-    dp.message.outer_middleware(UserTrackingMiddleware())
-    dp.callback_query.outer_middleware(UserTrackingMiddleware())
-
-    # Tartib muhim: admin -> asosiy -> noma'lum xabarlar
-    dp.include_router(admin_router)
-    dp.include_router(router)
-    dp.include_router(fallback_router)
-
-    me = await bot.get_me()
-    await setup_commands(bot)
-    log.info("Bot ishga tushdi: @%s | Mijoz sahifasi: %s | Adminlar: %s", me.username, CLIENT_URL, config.ADMIN_IDS)
-    updater = asyncio.create_task(auto_update_loop(bot))
-
+    bot = Bot(
+        token=config.BOT_TOKEN,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML, link_preview_is_disabled=True),
+    )
+    dp = build_dispatcher()
     try:
+        me = await bot.get_me()
+        await setup_commands(bot)
+        log.info("Bot ishga tushdi: @%s | Mijoz sahifasi: %s | Adminlar: %s", me.username, CLIENT_URL, config.ADMIN_IDS)
+        for job in (care_loop(bot), auto_update_loop(bot, dp)):
+            _background_tasks.add(asyncio.create_task(job))
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         await db.close()
@@ -1206,7 +1239,15 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        asyncio.run(selftest())
+        sys.exit(0)
+    _lock = lock_single_instance()
+    if _lock is None:
+        sys.exit("[XATO] Bot bu kompyuterda allaqachon ishlab turibdi. Ortiqcha qora oynani yoping.")
     try:
         asyncio.run(main())
-    except (KeyboardInterrupt, SystemExit):
+    except KeyboardInterrupt:
         log.info("Bot to'xtatildi.")
+    if _restart:
+        sys.exit(RESTART_CODE)

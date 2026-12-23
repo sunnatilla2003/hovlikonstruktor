@@ -41,7 +41,11 @@ echo Bot GitHub'dagi yangi versiyani o'zi yuklab oladi.
 echo.
 
 :run
-call :update
+rem Yangilanishni bot.py ning o'zi sinab, keyin o'rnatadi. Bu yerda faqat
+rem fayl yo'q bo'lsa yoki bot yiqilgan bo'lsa yuklab olinadi.
+if not exist "bot.py" call :update
+if not exist "config.py" call :update
+if not exist "requirements.txt" call :update
 "venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt
 "venv\Scripts\python.exe" bot.py
 if "%errorlevel%"=="3" (
@@ -52,6 +56,7 @@ if "%errorlevel%"=="3" (
 echo.
 echo Bot to'xtadi. 10 soniyadan keyin qayta ishga tushadi (chiqish uchun oynani yoping)...
 timeout /t 10 >nul
+call :update
 goto run
 
 rem ------------------------------------------------------------

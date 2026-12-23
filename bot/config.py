@@ -12,6 +12,9 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
+if "--selftest" in sys.argv:                 # yangi versiya sinovi haqiqiy sozlamalarsiz ham ishlaydi
+    os.environ.setdefault("BOT_TOKEN", "1:sinov")
+    os.environ.setdefault("ADMIN_ID", "1")
 
 
 def _require(name: str) -> str:
@@ -41,11 +44,6 @@ BOT_TOKEN: str = _require("BOT_TOKEN")
 # Buyurtmalar yuboriladigan admin(lar) Telegram ID si. Bir nechta bo'lsa vergul bilan: 111,222
 ADMIN_IDS: list[int] = _parse_admin_ids(_require("ADMIN_ID"))
 ADMIN_ID: int = ADMIN_IDS[0]
-
-# Mini App joylashgan HTTPS manzil (GitHub Pages yoki Vercel)
-WEBAPP_URL: str = _require("WEBAPP_URL")
-if not WEBAPP_URL.startswith("https://"):
-    sys.exit("[XATO] WEBAPP_URL https:// bilan boshlanishi shart (Telegram faqat HTTPS Mini App ochadi).")
 
 # Aloqa telefoni
 PHONE_DISPLAY: str = os.getenv("PHONE_DISPLAY", "70-018-80-20").strip()
