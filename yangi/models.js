@@ -78,7 +78,12 @@
       yard.push(R('Sanuzel', 2.3, { small: true }));
       yard.push(R('Qozonxona', 2.0, { small: true }));
       if (p.kabinet) yard.push(R('Kabinet', 3.2));
-      balanceRows(street, yard);
+      if (p.tight) {
+        // juda tor yer: qozonxonasiz, oshxona va sanuzel ko'cha qatoriga o'tadi
+        street = street.filter(function (r) { return !/Sanuzel 2|Garderob/.test(r.name); });
+        yard = yard.filter(function (r) { return /Mehmonxona|Dahliz/.test(r.name); });
+        street.push(R('Oshxona', 3.0), R('Sanuzel', 2.0, { small: true }));
+      } else balanceRows(street, yard);
       floors.push({ street: street, yard: yard });
     } else {
       var guest = bed >= 4;
@@ -87,7 +92,7 @@
       if (guest) s1.push(R('Yotoqxona (mehmon)', 3.8));
       if (p.kabinet && !guest) s1.push(R('Kabinet', 3.2));
       s1.push(R('Sanuzel', 2.3, { small: true }));
-      s1.push(R('Qozonxona', 2.0, { small: true }));
+      if (!p.tight) s1.push(R('Qozonxona', 2.0, { small: true }));
       var y1 = [
         R('Mehmonxona', up >= 4 ? 6.6 : 5.8, { win: 2 }),
         R('Dahliz', 2.4, { win: 0, entry: true }),
@@ -222,11 +227,12 @@
       var rooms = [], walls = [];
       function placeRow(list, z0, z1, rowName) {
         var fixedSum = 0, flexSum = 0;
-        list.forEach(function (r) { if (r.fixed) fixedSum += r.w * k * Math.min(1, squeeze); else flexSum += r.w; });
+        var fixedW = function (r) { return Math.max(2.0, r.w * k * Math.min(1, squeeze)); };   // zina 2 m dan toraymaydi
+        list.forEach(function (r) { if (r.fixed) fixedSum += fixedW(r); else flexSum += r.w; });
         var rest = Math.max(iw - fixedSum, 1);
         // kichik xonalar (sanuzel, dahliz, qozonxona) me'yoriy minimal enidan torayib ketmasin
         var minOf = function (r) { return r.entry ? 1.9 : (r.small ? (/Qozonxona/.test(r.name) ? 1.6 : 1.8) : 0); };
-        var widths = list.map(function (r) { return r.fixed ? r.w * k * Math.min(1, squeeze) : rest * r.w / flexSum; });
+        var widths = list.map(function (r) { return r.fixed ? fixedW(r) : rest * r.w / flexSum; });
         var lockSum = 0, freeFlex = 0;
         list.forEach(function (r, i2) {
           if (!r.fixed && minOf(r) && widths[i2] < minOf(r)) { widths[i2] = minOf(r); lockSum += widths[i2]; r._lock = true; }
@@ -298,7 +304,7 @@
     return {
       houseType: s.houseType, bedrooms: s.bedrooms || 3, sizeClass: s.sizeClass || 'standard',
       kabinet: !!s.kabinet, garderob: !!s.garderob, milliyRooms: s.milliyRooms,
-      shape: s.milliyShape || 'qator'
+      shape: s.milliyShape || 'qator', tight: !!s.tight
     };
   }
 
@@ -589,7 +595,108 @@
     return res;
   }
 
-  window.HovliLayout = { compute: computeLayout, computeRooms: computeRooms, houseParams: houseParams, SIZE_NAMES: SIZE_NAMES, OUTER_T: OUTER_T, INNER_T: INNER_T, defaultMilliyRooms: defaultMilliyRooms };
+  /* ------------------------------------------------------------------
+     Rejaning buzilmas qoidalari (invariantlar).
+     computeLayout() joylashtiradi, findIssues() tekshiradi, fitLayout()
+     esa sig'magan narsani rejadan olib tashlab, buni ochiq aytadi.
+     Natijada chizma, smeta va 3D hech qachon quruvga yaroqsiz rejani ko'rsatmaydi.
+  ------------------------------------------------------------------ */
+  var MIN_ROOM = 1.2, MIN_BUILDING = 2.0, EPS_FIT = 0.05;
+  var BUILDING_PRIORITY = ['kitchen', 'garage', 'barn', 'bath', 'garden', 'besedka', 'pool'];
+  var BUILDING_LABEL = { kitchen: 'oshxona', garage: 'garaj', barn: 'molxona', bath: 'hammom', garden: 'bog‘', besedka: 'shiypon', pool: 'basseyn', house: 'uy' };
+
+  function footprints(l) {
+    var out = {}, it = l.items;
+    ['kitchen', 'garage', 'bath', 'pool', 'besedka'].forEach(function (k) {
+      if (it[k]) out[k] = [it[k].x0, it[k].x1, it[k].z0, it[k].z1];
+    });
+    if (it.barn) out.barn = [it.barn.x0, it.barn.omborX1, it.barn.z0, it.barn.z1];
+    if (it.house) {
+      var h = it.house;
+      out.house = [Math.min(h.fx0, h.ax0), Math.max(h.fx1, h.ax1), Math.min(h.fz0, h.az0), Math.max(h.fz1, h.az1)];
+    }
+    return out;
+  }
+  function overlap(p, q) {
+    return Math.min(p[1], q[1]) - Math.max(p[0], q[0]) > EPS_FIT && Math.min(p[3], q[3]) - Math.max(p[2], q[2]) > EPS_FIT;
+  }
+  function findIssues(l) {
+    var out = [], f = footprints(l), keys = Object.keys(f);
+    keys.forEach(function (k, i) {
+      var r = f[k];
+      if (r[0] < -l.W / 2 - EPS_FIT || r[1] > l.W / 2 + EPS_FIT || r[2] < -l.D / 2 - EPS_FIT || r[3] > l.D / 2 + EPS_FIT) out.push({ type: 'outside', a: k });
+      if (r[1] - r[0] < MIN_BUILDING || r[3] - r[2] < MIN_BUILDING) out.push({ type: 'tiny', a: k });
+      for (var j = i + 1; j < keys.length; j++) if (overlap(r, f[keys[j]])) out.push({ type: 'overlap', a: k, b: keys[j] });
+    });
+    if (l.items.house) l.items.house.rooms.floors.forEach(function (fl) {
+      fl.rooms.forEach(function (r) {
+        if (!(r.netW >= MIN_ROOM && r.netD >= MIN_ROOM)) out.push({ type: 'room', a: 'house', room: r.name });
+      });
+    });
+    return out;
+  }
+  function withState(s, patch) {
+    var o = {};
+    Object.keys(s).forEach(function (k) { o[k] = s[k]; });
+    Object.keys(patch).forEach(function (k) { o[k] = patch[k]; });
+    return o;
+  }
+  /* Uy dasturini bir pog'ona ixchamlashtiradi; boshqa iloji qolmasa null */
+  function shrinkHouse(s) {
+    if (s.houseType === 'milliy') {
+      var list = s.milliyRooms && s.milliyRooms.length ? s.milliyRooms : defaultMilliyRooms();
+      return list.length > 1 ? withState(s, { milliyRooms: list.slice(0, -1) }) : null;
+    }
+    if (s.garderob) return withState(s, { garderob: false });
+    if (s.kabinet) return withState(s, { kabinet: false });
+    if ((s.bedrooms || 3) > 1) return withState(s, { bedrooms: (s.bedrooms || 3) - 1 });
+    return s.tight ? null : withState(s, { tight: true });
+  }
+  function fitLayout(s) {
+    var full = computeLayout(s);
+    full.dropped = [];
+    if (!findIssues(full).length) return clearObstacles(full);
+
+    // 1) avval uyning o'zi yerga sig'ishi kerak
+    var cur = withState(s, { buildings: { house: !!s.buildings.house } }), next, houseCut = false;
+    while (cur.buildings.house && findIssues(computeLayout(cur)).length) {
+      next = shrinkHouse(cur);
+      if (!next) { cur = withState(s, { buildings: {} }); break; }
+      cur = next; houseCut = true;
+    }
+    // 2) qolgan binolar muhimlik tartibida, faqat sig'sa qo'shiladi
+    BUILDING_PRIORITY.forEach(function (k) {
+      if (!s.buildings[k]) return;
+      var b = withState(cur.buildings, {}); b[k] = true;
+      var trial = withState(cur, { buildings: b });
+      if (!findIssues(computeLayout(trial)).length) cur = trial;
+    });
+    var res = computeLayout(cur);
+    res.dropped = Object.keys(s.buildings).filter(function (k) { return s.buildings[k] && !cur.buildings[k]; });
+    var msgs = [];
+    if (res.dropped.indexOf('house') >= 0) msgs.push('Bu o‘lchamdagi yerga tanlangan uy sig‘maydi, shuning uchun u rejaga kiritilmadi.');
+    else if (houseCut) msgs.push('Tanlangan xonalarning hammasi bu yerga sig‘maydi: uy ixchamlashtirildi, ba’zi xonalar rejaga kirmadi.');
+    var others = res.dropped.filter(function (k) { return k !== 'house'; }).map(function (k) { return BUILDING_LABEL[k]; });
+    if (others.length) msgs.push('Joy yetmagani uchun rejaga kirmadi (smetaga ham qo‘shilmadi): ' + others.join(', ') + '.');
+    if (msgs.length) res.warnings.unshift({ level: 'danger', text: msgs.join(' ') + ' Yer o‘lchamini kattalashtiring yoki kamroq xona va bino tanlang.' });
+    return clearObstacles(res);
+  }
+  /* Daraxt va ishkom binolar ustiga tushmasin */
+  function clearObstacles(l) {
+    var g = l.items.garden;
+    if (!g) return l;
+    var f = footprints(l), keys = Object.keys(f);
+    g.trees = g.trees.filter(function (t) {
+      return keys.every(function (k) { var r = f[k]; return t[0] < r[0] - 0.6 || t[0] > r[1] + 0.6 || t[1] < r[2] - 0.6 || t[1] > r[3] + 0.6; });
+    });
+    if (g.ishkom) {
+      var q = [g.ishkom.x0, g.ishkom.x1, g.ishkom.z0, g.ishkom.z1];
+      if (q[1] - q[0] < 1.5 || q[3] - q[2] < 1.5 || keys.some(function (k) { return overlap(q, f[k]); })) delete g.ishkom;
+    }
+    return l;
+  }
+
+  window.HovliLayout = { compute: fitLayout, findIssues: findIssues, footprints: footprints, computeRooms: computeRooms, houseParams: houseParams, SIZE_NAMES: SIZE_NAMES, OUTER_T: OUTER_T, INNER_T: INNER_T, defaultMilliyRooms: defaultMilliyRooms };
 
   /* ==================================================================
      2. TEKSTURALAR (Canvas orqali, tashqi rasmlarsiz)
@@ -2036,6 +2143,13 @@
         labels.add(lb);
       });
 
+      // Devor, deraza, eshik va mebel qimirlamaydi: material bo'yicha birlashtirib,
+      // yuzlab chizish buyrug'ini (draw call) o'nlabga tushiramiz
+      if (window.HovliEnv && HovliEnv.mergeStatic) [shell, interior, ceil].forEach(function (g) {
+        var one = HovliEnv.mergeStatic(g);
+        g.clear();
+        g.add.apply(g, one.children.slice());
+      });
       fg.add(shell, interior, labels, ceil);
       fg.userData = { shell: shell, interior: interior, labels: labels, ceil: ceil, views: views };
       root.add(fg);

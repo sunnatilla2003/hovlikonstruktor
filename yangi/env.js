@@ -1,3 +1,224 @@
+/* three.js r147 examples/js/objects/Sky.js (MIT) */
+( function () {
+
+	/**
+ * Based on "A Practical Analytic Model for Daylight"
+ * aka The Preetham Model, the de facto standard analytic skydome model
+ * https://www.researchgate.net/publication/220720443_A_Practical_Analytic_Model_for_Daylight
+ *
+ * First implemented by Simon Wallner
+ * http://simonwallner.at/project/atmospheric-scattering/
+ *
+ * Improved by Martin Upitis
+ * http://blenderartists.org/forum/showthread.php?245954-preethams-sky-impementation-HDR
+ *
+ * Three.js integration by zz85 http://twitter.com/blurspline
+*/
+
+	class Sky extends THREE.Mesh {
+
+		constructor() {
+
+			const shader = Sky.SkyShader;
+			const material = new THREE.ShaderMaterial( {
+				name: 'SkyShader',
+				fragmentShader: shader.fragmentShader,
+				vertexShader: shader.vertexShader,
+				uniforms: THREE.UniformsUtils.clone( shader.uniforms ),
+				side: THREE.BackSide,
+				depthWrite: false
+			} );
+			super( new THREE.BoxGeometry( 1, 1, 1 ), material );
+			this.isSky = true;
+
+		}
+
+	}
+	Sky.SkyShader = {
+		uniforms: {
+			'turbidity': {
+				value: 2
+			},
+			'rayleigh': {
+				value: 1
+			},
+			'mieCoefficient': {
+				value: 0.005
+			},
+			'mieDirectionalG': {
+				value: 0.8
+			},
+			'sunPosition': {
+				value: new THREE.Vector3()
+			},
+			'up': {
+				value: new THREE.Vector3( 0, 1, 0 )
+			}
+		},
+		vertexShader: /* glsl */`
+		uniform vec3 sunPosition;
+		uniform float rayleigh;
+		uniform float turbidity;
+		uniform float mieCoefficient;
+		uniform vec3 up;
+
+		varying vec3 vWorldPosition;
+		varying vec3 vSunDirection;
+		varying float vSunfade;
+		varying vec3 vBetaR;
+		varying vec3 vBetaM;
+		varying float vSunE;
+
+		// constants for atmospheric scattering
+		const float e = 2.71828182845904523536028747135266249775724709369995957;
+		const float pi = 3.141592653589793238462643383279502884197169;
+
+		// wavelength of used primaries, according to preetham
+		const vec3 lambda = vec3( 680E-9, 550E-9, 450E-9 );
+		// this pre-calcuation replaces older TotalRayleigh(vec3 lambda) function:
+		// (8.0 * pow(pi, 3.0) * pow(pow(n, 2.0) - 1.0, 2.0) * (6.0 + 3.0 * pn)) / (3.0 * N * pow(lambda, vec3(4.0)) * (6.0 - 7.0 * pn))
+		const vec3 totalRayleigh = vec3( 5.804542996261093E-6, 1.3562911419845635E-5, 3.0265902468824876E-5 );
+
+		// mie stuff
+		// K coefficient for the primaries
+		const float v = 4.0;
+		const vec3 K = vec3( 0.686, 0.678, 0.666 );
+		// MieConst = pi * pow( ( 2.0 * pi ) / lambda, vec3( v - 2.0 ) ) * K
+		const vec3 MieConst = vec3( 1.8399918514433978E14, 2.7798023919660528E14, 4.0790479543861094E14 );
+
+		// earth shadow hack
+		// cutoffAngle = pi / 1.95;
+		const float cutoffAngle = 1.6110731556870734;
+		const float steepness = 1.5;
+		const float EE = 1000.0;
+
+		float sunIntensity( float zenithAngleCos ) {
+			zenithAngleCos = clamp( zenithAngleCos, -1.0, 1.0 );
+			return EE * max( 0.0, 1.0 - pow( e, -( ( cutoffAngle - acos( zenithAngleCos ) ) / steepness ) ) );
+		}
+
+		vec3 totalMie( float T ) {
+			float c = ( 0.2 * T ) * 10E-18;
+			return 0.434 * c * MieConst;
+		}
+
+		void main() {
+
+			vec4 worldPosition = modelMatrix * vec4( position, 1.0 );
+			vWorldPosition = worldPosition.xyz;
+
+			gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+			gl_Position.z = gl_Position.w; // set z to camera.far
+
+			vSunDirection = normalize( sunPosition );
+
+			vSunE = sunIntensity( dot( vSunDirection, up ) );
+
+			vSunfade = 1.0 - clamp( 1.0 - exp( ( sunPosition.y / 450000.0 ) ), 0.0, 1.0 );
+
+			float rayleighCoefficient = rayleigh - ( 1.0 * ( 1.0 - vSunfade ) );
+
+			// extinction (absorbtion + out scattering)
+			// rayleigh coefficients
+			vBetaR = totalRayleigh * rayleighCoefficient;
+
+			// mie coefficients
+			vBetaM = totalMie( turbidity ) * mieCoefficient;
+
+		}`,
+		fragmentShader: /* glsl */`
+		varying vec3 vWorldPosition;
+		varying vec3 vSunDirection;
+		varying float vSunfade;
+		varying vec3 vBetaR;
+		varying vec3 vBetaM;
+		varying float vSunE;
+
+		uniform float mieDirectionalG;
+		uniform vec3 up;
+
+		const vec3 cameraPos = vec3( 0.0, 0.0, 0.0 );
+
+		// constants for atmospheric scattering
+		const float pi = 3.141592653589793238462643383279502884197169;
+
+		const float n = 1.0003; // refractive index of air
+		const float N = 2.545E25; // number of molecules per unit volume for air at 288.15K and 1013mb (sea level -45 celsius)
+
+		// optical length at zenith for molecules
+		const float rayleighZenithLength = 8.4E3;
+		const float mieZenithLength = 1.25E3;
+		// 66 arc seconds -> degrees, and the cosine of that
+		const float sunAngularDiameterCos = 0.999956676946448443553574619906976478926848692873900859324;
+
+		// 3.0 / ( 16.0 * pi )
+		const float THREE_OVER_SIXTEENPI = 0.05968310365946075;
+		// 1.0 / ( 4.0 * pi )
+		const float ONE_OVER_FOURPI = 0.07957747154594767;
+
+		float rayleighPhase( float cosTheta ) {
+			return THREE_OVER_SIXTEENPI * ( 1.0 + pow( cosTheta, 2.0 ) );
+		}
+
+		float hgPhase( float cosTheta, float g ) {
+			float g2 = pow( g, 2.0 );
+			float inverse = 1.0 / pow( 1.0 - 2.0 * g * cosTheta + g2, 1.5 );
+			return ONE_OVER_FOURPI * ( ( 1.0 - g2 ) * inverse );
+		}
+
+		void main() {
+
+			vec3 direction = normalize( vWorldPosition - cameraPos );
+
+			// optical length
+			// cutoff angle at 90 to avoid singularity in next formula.
+			float zenithAngle = acos( max( 0.0, dot( up, direction ) ) );
+			float inverse = 1.0 / ( cos( zenithAngle ) + 0.15 * pow( 93.885 - ( ( zenithAngle * 180.0 ) / pi ), -1.253 ) );
+			float sR = rayleighZenithLength * inverse;
+			float sM = mieZenithLength * inverse;
+
+			// combined extinction factor
+			vec3 Fex = exp( -( vBetaR * sR + vBetaM * sM ) );
+
+			// in scattering
+			float cosTheta = dot( direction, vSunDirection );
+
+			float rPhase = rayleighPhase( cosTheta * 0.5 + 0.5 );
+			vec3 betaRTheta = vBetaR * rPhase;
+
+			float mPhase = hgPhase( cosTheta, mieDirectionalG );
+			vec3 betaMTheta = vBetaM * mPhase;
+
+			vec3 Lin = pow( vSunE * ( ( betaRTheta + betaMTheta ) / ( vBetaR + vBetaM ) ) * ( 1.0 - Fex ), vec3( 1.5 ) );
+			Lin *= mix( vec3( 1.0 ), pow( vSunE * ( ( betaRTheta + betaMTheta ) / ( vBetaR + vBetaM ) ) * Fex, vec3( 1.0 / 2.0 ) ), clamp( pow( 1.0 - dot( up, vSunDirection ), 5.0 ), 0.0, 1.0 ) );
+
+			// nightsky
+			float theta = acos( direction.y ); // elevation --> y-axis, [-pi/2, pi/2]
+			float phi = atan( direction.z, direction.x ); // azimuth --> x-axis [-pi/2, pi/2]
+			vec2 uv = vec2( phi, theta ) / vec2( 2.0 * pi, pi ) + vec2( 0.5, 0.0 );
+			vec3 L0 = vec3( 0.1 ) * Fex;
+
+			// composition + solar disc
+			float sundisk = smoothstep( sunAngularDiameterCos, sunAngularDiameterCos + 0.00002, cosTheta );
+			L0 += ( vSunE * 19000.0 * Fex ) * sundisk;
+
+			vec3 texColor = ( Lin + L0 ) * 0.04 + vec3( 0.0, 0.0003, 0.00075 );
+
+			vec3 retColor = pow( texColor, vec3( 1.0 / ( 1.2 + ( 1.2 * vSunfade ) ) ) );
+
+			gl_FragColor = vec4( retColor, 1.0 );
+
+			#include <tonemapping_fragment>
+			#include <encodings_fragment>
+
+		}`
+	};
+
+	THREE.Sky = Sky;
+
+} )();
+
+
 /* =====================================================================
    env.js — 3D sahna atrofi: osmon, tog'lar, bulutlar, qo'shni uylar,
    ko'cha hayoti (mashina, odamlar, chiroq ustunlari) va kun vaqti.
@@ -462,18 +683,18 @@
   var HG = null;
   function hg() {
     if (HG) return HG;
-    function lathe(pts, seg, ps, pl) { return new THREE.LatheGeometry(pts.map(function (p) { return new THREE.Vector2(p[0], p[1]); }), seg || 18, ps || 0, pl || Math.PI * 2); }
+    function lathe(pts, seg, ps, pl) { return new THREE.LatheGeometry(pts.map(function (p) { return new THREE.Vector2(p[0], p[1]); }), seg || 12, ps || 0, pl || Math.PI * 2); }
     HG = {
-      sph: new THREE.SphereGeometry(1, 16, 12), sphLo: new THREE.SphereGeometry(1, 10, 8),
-      cap: function (r, l) { var k = r + '_' + l; return HG['c' + k] || (HG['c' + k] = new THREE.CapsuleGeometry(r, l, 4, 10)); },
+      head: new THREE.SphereGeometry(1, 14, 10), sph: new THREE.SphereGeometry(1, 9, 6), sphLo: new THREE.SphereGeometry(1, 6, 4),
+      cap: function (r, l) { var k = r + '_' + l; return HG['c' + k] || (HG['c' + k] = new THREE.CapsuleGeometry(r, l, 2, 7)); },
       torsoM: lathe([[0.001, 0.9], [0.15, 0.91], [0.158, 1.0], [0.15, 1.1], [0.165, 1.24], [0.19, 1.37], [0.175, 1.44], [0.09, 1.49], [0.001, 1.5]]),
       torsoF: lathe([[0.001, 0.9], [0.16, 0.91], [0.165, 0.98], [0.125, 1.1], [0.15, 1.24], [0.16, 1.33], [0.16, 1.41], [0.085, 1.47], [0.001, 1.48]]),
-      jacket: lathe([[0.168, 0.82], [0.168, 1.0], [0.16, 1.1], [0.176, 1.24], [0.2, 1.37], [0.185, 1.45], [0.1, 1.5]], 18, 0.42, Math.PI * 2 - 0.84),
-      coat: lathe([[0.25, 0.32], [0.215, 0.7], [0.18, 1.0], [0.17, 1.1], [0.182, 1.24], [0.205, 1.37], [0.19, 1.45], [0.1, 1.5]], 18, 0.36, Math.PI * 2 - 0.72),
-      chapan: lathe([[0.3, 0.3], [0.25, 0.7], [0.2, 1.0], [0.18, 1.1], [0.19, 1.24], [0.21, 1.37], [0.19, 1.45], [0.1, 1.5]], 18, 0.2, Math.PI * 2 - 0.4),
-      dress: lathe([[0.34, 0.3], [0.27, 0.6], [0.19, 0.9], [0.13, 1.08]], 18),
+      jacket: lathe([[0.168, 0.82], [0.168, 1.0], [0.16, 1.1], [0.176, 1.24], [0.2, 1.37], [0.185, 1.45], [0.1, 1.5]], 12, 0.42, Math.PI * 2 - 0.84),
+      coat: lathe([[0.25, 0.32], [0.215, 0.7], [0.18, 1.0], [0.17, 1.1], [0.182, 1.24], [0.205, 1.37], [0.19, 1.45], [0.1, 1.5]], 12, 0.36, Math.PI * 2 - 0.72),
+      chapan: lathe([[0.3, 0.3], [0.25, 0.7], [0.2, 1.0], [0.18, 1.1], [0.19, 1.24], [0.21, 1.37], [0.19, 1.45], [0.1, 1.5]], 12, 0.2, Math.PI * 2 - 0.4),
+      dress: lathe([[0.34, 0.3], [0.27, 0.6], [0.19, 0.9], [0.13, 1.08]], 12),
       hips: lathe([[0.001, 0.8], [0.155, 0.82], [0.16, 0.92], [0.15, 1.0], [0.001, 1.0]]),
-      cyl: new THREE.CylinderGeometry(1, 1, 1, 16), torus: function (a) { return HG['t' + a] || (HG['t' + a] = new THREE.TorusGeometry(1, 0.2, 5, 14, a)); },
+      cyl: new THREE.CylinderGeometry(1, 1, 1, 16), torus: function (a) { return HG['t' + a] || (HG['t' + a] = new THREE.TorusGeometry(1, 0.2, 3, 8, a)); },
       box: new THREE.BoxGeometry(1, 1, 1)
     };
     return HG;
@@ -500,7 +721,10 @@
   }
   function human(e, o) {
     o = o || {};
-    var s = o.kid ? 0.62 : 1, i = o.i || 0, G_ = hg(), mat = humMat();
+    // ko'rinish turlari cheklangan: bir xil turdagi odamlar bitta geometriyani ulashadi
+    var s = o.kid ? 0.62 : 1, i = (o.i || 0) % (o.female && !o.kid && !o.elder ? 20 : 8), G_ = hg(), mat = humMat();
+    var look = 'odam_' + (o.kid ? 'k' : '') + (o.elder ? 'e' : '') + (o.female ? 'f' : '') + i + '_';
+    var merged = function (part, list) { return G(look + part, function () { return mergeParts(list); }); };
     var F = outfit(o, i), skin = SKINS[i % SKINS.length], hairC = F.hairC || HAIRC[i % HAIRC.length];
     if (o.elder) hairC = 0xdedad2;
     var g = new THREE.Group(), g2 = new THREE.Group(); g2.scale.set(s, s, s); g.add(g2);
@@ -528,7 +752,7 @@
     // bo'yin va bosh
     P(B, G_.cap(0.045, 0.06), skin, 0, 1.52, 0.005);
     var HY = 1.64, HR = 0.118;
-    P(B, S, skin, 0, HY, 0, 0, 0, 0, HR, HR * 1.13, HR * 0.98);
+    P(B, G_.head, skin, 0, HY, 0, 0, 0, 0, HR, HR * 1.13, HR * 0.98);
     P(B, SL, skin, 0, HY - 0.075, 0.0, 0, 0, 0, 0.078, 0.06, 0.085);           // jag'/iyak
     // yuz
     [-1, 1].forEach(function (sd) {
@@ -552,16 +776,16 @@
     if (F.beard) { P(B, S, 0xe8e6e0, 0, HY - 0.075, 0.05, 0.3, 0, 0, 0.075, 0.075, 0.06); P(B, SL, 0xe8e6e0, 0, HY - 0.036, 0.104, 0, 0, 0, 0.034, 0.01, 0.012); }
     // soch
     var hs = F.hair;
-    if (hs === 'short') P(B, S, hairC, 0, HY + 0.028, -0.012, -0.25, 0, 0, HR * 1.07, HR * 0.86, HR * 1.06);
+    if (hs === 'short') P(B, G_.head, hairC, 0, HY + 0.034, -0.014, -0.25, 0, 0, HR * 1.09, HR * 0.9, HR * 1.08);
     if (hs === 'bald') { P(B, G_.torus(Math.PI * 1.1), hairC, 0, HY + 0.005, -0.01, Math.PI / 2, 0, Math.PI * 1.05, 0.118, 0.118, 0.15); }
     if (hs === 'wavy' || hs === 'long' || hs === 'bob') {
-      P(B, S, hairC, 0, HY + 0.03, -0.012, -0.3, 0, 0, HR * 1.1, HR * 0.9, HR * 1.08);
+      P(B, G_.head, hairC, 0, HY + 0.034, -0.014, -0.3, 0, 0, HR * 1.12, HR * 0.92, HR * 1.1);
       if (hs === 'long') { P(B, S, hairC, 0, HY - 0.12, -0.06, 0, 0, 0, 0.13, 0.25, 0.07); [-1, 1].forEach(function (sd) { P(B, G_.cap(0.035, 0.18), hairC, sd * 0.11, HY - 0.08, 0.0, 0, 0, sd * 0.08); }); }
       if (hs === 'bob') { P(B, S, hairC, 0, HY - 0.03, -0.035, 0, 0, 0, 0.14, 0.12, 0.11); }
       if (hs === 'wavy') { for (var k = 0; k < 9; k++) { var a = Math.PI * (0.02 + k * 0.12); P(B, SL, hairC, Math.cos(a) * 0.118, HY - 0.06 + (k % 2) * 0.025, -Math.sin(a) * 0.1 - 0.025, 0, 0, 0, 0.05, 0.055, 0.05); } }
     }
     if (hs === 'romol') {
-      P(B, S, F.romol, 0, HY + 0.015, -0.02, -0.15, 0, 0, HR * 1.18, HR * 1.22, HR * 1.12);
+      P(B, G_.head, F.romol, 0, HY + 0.02, -0.024, -0.15, 0, 0, HR * 1.18, HR * 1.22, HR * 1.12);
       P(B, S, F.romol, 0, HY - 0.12, -0.03, 0, 0, 0, 0.13, 0.1, 0.11);
       P(B, G_.torus(Math.PI * 1.25), F.romol, 0, HY + 0.005, 0.03, 0, 0, Math.PI * -0.125, HR * 1.1, HR * 1.18, 0.12);
     }
@@ -571,7 +795,7 @@
       P(B, G_.cyl, 0x6b5340, 0, HY + 0.075, -0.005, 0, 0, 0, 0.19, 0.012, 0.19);
       P(B, G_.cyl, 0x151515, 0, HY + 0.09, -0.005, 0, 0, 0, 0.1, 0.025, 0.112);
     }
-    var body = new THREE.Mesh(mergeParts(B), mat); body.castShadow = true; body.receiveShadow = true;
+    var body = new THREE.Mesh(merged('tana', B), mat); body.castShadow = true; body.receiveShadow = true;
     g2.add(body);
     // --- oyoqlar (yurganda tebranadi) ---
     var legs = [-1, 1].map(function (sd) {
@@ -581,7 +805,7 @@
       if (F.dress) P(L, G_.cap(0.05, 0.3), 0x3a2a20, 0, -0.66, 0, 0, 0, 0, 1.05, 0.9, 1.05);
       P(L, S, F.shoe, 0, -0.88, 0.035, 0, 0, 0, 0.058, 0.045, 0.125);
       var p = new THREE.Group(); p.position.set(sd * 0.085, 0.9, 0);
-      var m = new THREE.Mesh(mergeParts(L), mat); m.castShadow = true; p.add(m); g2.add(p);
+      var m = new THREE.Mesh(merged('oyoq', L), mat); m.castShadow = true; p.add(m); g2.add(p);
       return p;
     });
     // --- qo'llar ---
@@ -594,7 +818,7 @@
       P(A, S, skin, 0, -0.6, 0.015, 0, 0, 0, 0.04, 0.055, 0.03);
       P(A, S, skin, sd * -0.025, -0.585, 0.03, 0, 0, 0, 0.014, 0.024, 0.014);   // bosh barmoq
       var p = new THREE.Group(); p.position.set(sd * 0.205, 1.42, 0);
-      var m = new THREE.Mesh(mergeParts(A), mat); m.castShadow = true; p.add(m); g2.add(p);
+      var m = new THREE.Mesh(merged('qol' + sd, A), mat); m.castShadow = true; p.add(m); g2.add(p);
       p.rotation.z = sd * 0.07;
       return p;
     });
@@ -1511,5 +1735,5 @@
     return a;
   }
 
-  window.HovliEnv = { makeHuman: function (o) { return human(materials(), o || {}); }, mats: materials, build: build, animate: animate, applyTime: applyTime, TIMES: TIMES, makeAnimal: makeAnimal, makeGentra: function () { return localCar(materials(), 'Gentra', 0); } };
+  window.HovliEnv = { mergeStatic: mergeStatic, makeHuman: function (o) { return human(materials(), o || {}); }, mats: materials, build: build, animate: animate, applyTime: applyTime, TIMES: TIMES, makeAnimal: makeAnimal, makeGentra: function () { return localCar(materials(), 'Gentra', 0); } };
 })();
