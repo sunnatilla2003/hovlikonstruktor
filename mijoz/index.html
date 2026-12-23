@@ -1,10 +1,19 @@
 <!DOCTYPE html>
 <html lang="uz">
 <head>
+  <!-- AVTOMATIK YASALGAN: tools/build.js. Qo'lda tahrirlamang. -->
   <base href="../yangi/">
-  <script>window.KINO_TIME=0;</script>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script>(function(){var c=new URLSearchParams(location.search).get('kino');if(['qishloq-uzun','qishloq-p'].indexOf(c)<0)location.replace(location.pathname+'?kino=qishloq-uzun');})();</script>
+  <script>
+    window.KINO_TIME = 0;
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (['qishloq-uzun', 'qishloq-p'].indexOf(q.get('kino')) < 0) history.replaceState(null, '', location.pathname + '?kino=qishloq-uzun' + location.hash);
+      // Telegram SDK faqat Telegram ichida yuklanadi: oddiy brauzer telegram.org ni kutib qolmaydi
+      var inTg = /tgWebApp/.test(location.hash) || !!window.TelegramWebviewProxy;
+      try { inTg = inTg || !!sessionStorage.getItem('__telegram__initParams'); } catch (e) { /* xotira yopiq */ }
+      if (inTg) document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
+    })();
+  </script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0e3e34">
@@ -16,50 +25,10 @@
   <!-- Shriftlar -->
 
   <!-- Tailwind CSS (v4, brauzer versiyasi) -->
-  <script src="vendor/tailwind.js"></script>
-  <style type="text/tailwindcss">
-    @theme {
-      --color-brand-50: #eef7f3;
-      --color-brand-100: #d4ebe1;
-      --color-brand-500: #1f7a63;
-      --color-brand-600: #17634f;
-      --color-brand-700: #124f40;
-      --color-brand-900: #0e3e34;
-      --color-terra-500: #c2562f;
-      --color-terra-600: #a8471f;
-      --color-gold-400: #e0b04f;
-      --color-cream: #f7f1e6;
-      --font-sans: "Manrope", "Segoe UI", Roboto, Arial, sans-serif;
-    }
-  </style>
+  <link rel="stylesheet" href="tailwind.css?v=8f63aa40">
 
-  <link rel="stylesheet" href="style.css?v=yagona1">
-
-  <style id="mijozLock">
-    .demo-intro,#catalogFilmInfo,#ruralPlanPanel,#villageViews,#villageExtras,#warnings,#planFallback,#planPanel,#tabs,main,#bottomBar,#btnPlan,#btnShot,#mobileMotion,#floorSwitch,.app-header p{display:none!important}
-    .viewer{height:min(72vh,640px)!important}
-    .mj-bar{margin:10px 12px;padding:12px;border-radius:16px;background:#0e3e34;color:#fff}
-    .mj-bar h2{font-size:17px;font-weight:800;margin:0 0 4px}
-    .mj-bar p{font-size:12.5px;opacity:.85;margin:0 0 10px}
-    .mj-pick{display:flex;gap:8px;flex-wrap:wrap}
-    .mj-pick button{flex:1 1 140px;border:0;border-radius:12px;padding:10px;font-weight:800;font-size:13px;background:#fff;color:#0e3e34}
-    .mj-pick button.on{background:#e9b949;color:#1d1a12}
-    .mj-gal{margin:10px 12px 0}
-    .mj-gal h3{font-size:14px;font-weight:800;color:#0e3e34;margin:0 0 6px 2px}
-    .mj-gal h3 small{font-weight:600;color:#6b7a76;font-size:11.5px}
-    .mj-strip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;padding-bottom:4px}
-    .mj-strip::-webkit-scrollbar{display:none}
-    .mj-strip img{flex:0 0 auto;width:min(82vw,520px);height:min(46vw,292px);object-fit:cover;border-radius:14px;scroll-snap-align:start;box-shadow:0 3px 12px rgba(0,0,0,.15);background:#dfe6e2}
-    .mj-lb{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center}
-    .mj-lb img{max-width:100%;max-height:86vh;object-fit:contain}
-    .mj-lb button{position:absolute;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:26px;width:48px;height:48px;border-radius:50%}
-    .mj-lb .x{top:14px;right:14px}.mj-lb .pv{left:10px;top:50%}.mj-lb .nx{right:10px;top:50%}
-    .mj-lb p{position:absolute;bottom:14px;left:0;right:0;text-align:center;color:#fff;font-size:13px;margin:0}
-    .mj-foot{margin:12px;padding:14px;border-radius:16px;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.08);font-size:13px;color:#334}
-    .mj-order{display:block;width:100%;margin-top:10px;border:0;border-radius:12px;padding:12px;font-weight:800;font-size:14px;background:#e9b949;color:#1d1a12}
-    .mj-foot .mj-order{background:#0e3e34;color:#fff}
-    .mj-foot a{display:block;margin-top:10px;text-align:center;background:#c2562f;color:#fff;font-weight:800;padding:12px;border-radius:12px;text-decoration:none}
-  </style>
+  <link rel="stylesheet" href="style.css?v=d9d4eb2e">
+  <link rel="stylesheet" href="mijoz.css?v=d934bdf8">
 </head>
 <body class="bg-cream text-slate-800 font-sans antialiased">
 
@@ -241,7 +210,7 @@
   <section id="mobileMotion" class="card mx-3 mt-3 hidden">
     <h2 class="section-title">Mahalla videosi</h2>
     <p>Qurilmada 3D ochilmasa, mahalla muhitini shu namunaviy videoda ko‘rish mumkin.</p>
-    <video id="mobileMotionVideo" controls playsinline preload="metadata" src="mahalla-ovozli.mp4" style="width:100%;border-radius:12px;margin-top:8px"></video>
+    <video id="mobileMotionVideo" controls playsinline preload="none" style="width:100%;border-radius:12px;margin-top:8px"></video>
   </section>
   <div id="planFallback" class="hidden px-3 mt-3">
     <button id="btnPlanFallback" type="button" class="btn-secondary"
@@ -803,81 +772,26 @@
   <div id="toast" class="toast hidden"></div>
 
   <!-- ============ KUTUBXONALAR ============ -->
-  <script src="vendor/three.js"></script>
-  <script src="vendor/orbit.js"></script>
-  <script src="vendor/fx.js?v=1"></script>
-  <script src="vendor/html2pdf.js"></script>
+  <script src="vendor/three.js?v=f34446bf"></script>
+  <script src="vendor/orbit.js?v=b4c6e53f"></script>
+  <script src="vendor/sky.js?v=74824b73"></script>
 
   <!-- ============ ILOVA SKRIPTLARI ============ -->
-  <script src="rural.js"></script>
-  <script src="models.js?v=eshik2"></script>
-  <script src="calculator.js?v=qishloq6"></script>
-  <script src="env.js?v=odam2"></script>
-  <script src="nature.js?v=tabiat1"></script>
-  <script src="realism.js?v=2"></script>
-  <script src="drawings.js?v=qishloq6"></script>
-  <script src="catalog-cinema.js?v=qishloq6"></script>
-  <script src="app.js?v=real1"></script>
+  <script src="rural.js?v=ee9496f7"></script>
+  <script src="models.js?v=dfa906b0"></script>
+  <script src="calculator.js?v=903534ba"></script>
+  <script src="presets.js?v=14ad0051"></script>
+  <script src="env.js?v=15fff068"></script>
+  <script src="nature.js?v=1a9f25da"></script>
+  <script src="realism.js?v=3bbdaa04"></script>
+  <script src="catalog-cinema.js?v=5e4e2ecb"></script>
+  <script src="app.js?v=dfcf2dfc"></script>
   <section class="mj-foot">
     <b>Yeringizga mos loyiha kerakmi?</b><br>
     Bu — namunaviy ko‘rinish. Sizning yer o‘lchamingizga moslab individual loyiha, smeta va chizmalarni mutaxassisimiz tayyorlab beradi.
     <button type="button" class="mj-order" data-order>📝 Buyurtma berish — o‘zimiz qo‘ng‘iroq qilamiz</button>
     <a href="tel:+998700188020">📞 Qo‘ng‘iroq qilish: 70-018-80-20</a>
   </section>
-  <script>
-  (function () {
-    var IDS = ['qishloq-uzun', 'qishloq-p'];
-    var q = new URLSearchParams(location.search), cur = q.get('kino');
-    document.querySelectorAll('[data-mj]').forEach(function (b) {
-      var id = b.getAttribute('data-mj');
-      if (id === cur) { b.classList.add('on'); document.getElementById('mjTitle').textContent = b.textContent + ' · 3D'; }
-      b.addEventListener('click', function () { if (id !== cur) location.href = location.pathname + '?kino=' + id; });
-    });
-    // Blender renderlari galereyasi
-    var SHOTS = { 'qishloq-uzun': ['E', 'B', 'D', 'A'], 'qishloq-p': ['E', 'B', 'A', 'C'] };
-    var CAP = { E: 'Ko‘chadan ko‘rinish', B: 'Hovlidan ayvonga', D: 'Ayvon ostida', A: 'Yuqoridan', C: 'Orqa tomondan' };
-    var imgs = (SHOTS[cur] || []).map(function (k) { return { src: 'render/' + cur + '_' + k + '.jpg?v=1', cap: CAP[k] }; });
-    if (imgs.length) {
-      var strip = document.getElementById('mjStrip');
-      imgs.forEach(function (im, i) {
-        var el = document.createElement('img'); el.src = im.src; el.alt = im.cap; el.loading = i ? 'lazy' : 'eager';
-        el.addEventListener('click', function () { openLb(i); });
-        el.addEventListener('error', function () { el.remove(); if (!strip.children.length) document.getElementById('mjGal').hidden = true; });
-        strip.appendChild(el);
-      });
-      document.getElementById('mjGal').hidden = false;
-    }
-    function openLb(i) {
-      var lb = document.createElement('div'); lb.className = 'mj-lb';
-      lb.innerHTML = '<img alt=""><p></p><button class="x" aria-label="Yopish">✕</button><button class="pv" aria-label="Oldingi">‹</button><button class="nx" aria-label="Keyingi">›</button>';
-      var im = lb.querySelector('img'), cap = lb.querySelector('p');
-      function show(k) { i = (k + imgs.length) % imgs.length; im.src = imgs[i].src; cap.textContent = imgs[i].cap + ' · ' + (i + 1) + '/' + imgs.length; }
-      lb.querySelector('.x').onclick = function () { lb.remove(); };
-      lb.querySelector('.pv').onclick = function (e) { e.stopPropagation(); show(i - 1); };
-      lb.querySelector('.nx').onclick = function (e) { e.stopPropagation(); show(i + 1); };
-      var sx = null;
-      lb.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; }, { passive: true });
-      lb.addEventListener('touchend', function (e) { if (sx == null) return; var dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 40) show(i + (dx < 0 ? 1 : -1)); sx = null; });
-      document.body.appendChild(lb); show(i);
-    }
-    var BOT = 'https://t.me/HovliUy3D_bot?start=zakaz_' + encodeURIComponent(cur);
-    document.querySelectorAll('[data-order]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var tg = window.Telegram && window.Telegram.WebApp;
-        if (tg && tg.initData) {
-          try { tg.disableClosingConfirmation && tg.disableClosingConfirmation(); } catch (e) {}
-          tg.openTelegramLink(BOT);
-          setTimeout(function () { try { tg.close(); } catch (e) {} }, 300);
-        } else {
-          location.href = BOT;
-        }
-      });
-    });
-    window.addEventListener('load', function () {
-      var tg = window.Telegram && window.Telegram.WebApp;
-      setTimeout(function () { try { tg && tg.disableClosingConfirmation && tg.disableClosingConfirmation(); } catch (e) {} }, 500);
-    });
-  })();
-  </script>
+  <script src="mijoz.js?v=f81fbe8f"></script>
 </body>
 </html>
