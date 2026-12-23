@@ -36,6 +36,8 @@
     .acts a { flex: 1; text-align: center; text-decoration: none; padding: 10px; border-radius: 10px; font-weight: 800; font-size: 13px; }
     .call { background: var(--terra); color: #fff; }
     .tg { background: #e7f1ff; color: #1f5fb3; }
+    .order.st-deal { border-left-color: #2e8b57; } .order.st-lost { opacity: .6; }
+    .st { font-size: 12px; font-weight: 800; margin-top: 6px; }
     .empty, .note { text-align: center; color: var(--muted); font-size: 14px; padding: 24px 12px; }
     .note { font-size: 12px; padding: 12px; }
   </style>
@@ -51,12 +53,14 @@
     <input type="search" id="q" placeholder="Ism, telefon yoki loyiha bo‘yicha qidirish">
     <div class="tools" id="filters">
       <button class="chip on" data-f="all">Hammasi</button>
+      <button class="chip" data-f="new">🆕 Javob kutayotgan</button>
       <button class="chip" data-f="zakaz">🏠 Loyiha buyurtmasi</button>
       <button class="chip" data-f="ariza">📱 Ariza</button>
       <button class="chip" data-f="other">📝 Boshqa</button>
     </div>
     <div id="list"></div>
-    <p class="note">Yangi buyurtmalarni ko‘rish uchun botda <b>/panel</b> ni qayta bosing. Hammasini Excel qilib olish: <b>/excel</b>.</p>
+    <p class="note" id="more"></p>
+    <p class="note">Holatni o‘zgartirish: botdagi buyurtma xabari ostidagi tugmalar. Yangi buyurtmalarni ko‘rish uchun botda <b>/panel</b> ni qayta bosing. Hammasini Excel qilib olish: <b>/excel</b>.</p>
   </main>
   <script>
   (function () {
@@ -64,20 +68,33 @@
     var tg = window.Telegram && window.Telegram.WebApp;
     if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor && tg.setHeaderColor('#0e3e34'); } catch (e) {} }
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-    function decode() {
-      var m = /[#&]d=([A-Za-z0-9_-]+)/.exec(location.hash);
-      if (!m) return null;
-      try {
-        var b = m[1].replace(/-/g, '+').replace(/_/g, '/');
-        while (b.length % 4) b += '=';
-        var bin = atob(b), bytes = new Uint8Array(bin.length);
-        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        return JSON.parse(new TextDecoder('utf-8').decode(bytes));
-      } catch (e) { return null; }
+    var root = document.getElementById('list');
+    function bytesOf(b64) {
+      var b = b64.replace(/-/g, '+').replace(/_/g, '/');
+      while (b.length % 4) b += '=';
+      var bin = atob(b), out = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
     }
-    var D = decode();
+    // #z= siqilgan ma'lumot (hozirgi bot), #d= siqilmagan (oldingi versiya)
+    async function decode() {
+      var m = /[#&]([zd])=([A-Za-z0-9_-]+)/.exec(location.hash);
+      if (!m) return null;
+      var bytes = bytesOf(m[2]);
+      if (m[1] === 'z') {
+        if (!window.DecompressionStream) throw new Error('eski');
+        bytes = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+      }
+      return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    }
+    decode().then(show, function (err) {
+      root.innerHTML = '<div class="empty">' + (err && err.message === 'eski'
+        ? 'Telegram ilovangiz eski, panel ochilmaydi. Telegram’ni yangilang yoki botda /admin dan foydalaning.'
+        : 'Ma’lumot buzilgan. Botda <b>/panel</b> ni qayta bosing.') + '</div>';
+    });
+    function show(D) {
     if (!D) {
-      document.getElementById('list').innerHTML = '<div class="empty">Bu sahifani Telegram botdagi <b>/panel</b> buyrug‘i (yoki /admin → «🖥 Admin panel») orqali oching.</div>';
+      root.innerHTML = '<div class="empty">Bu sahifani Telegram botdagi <b>/panel</b> buyrug‘i (yoki /admin → «🖥 Admin panel») orqali oching.</div>';
       return;
     }
     // Ma'lumotni manzil satridan olib tashlaymiz (ulashib yuborilmasin)
@@ -85,18 +102,21 @@
     document.getElementById('when').textContent = 'Holat: ' + (D.t || '') + ' · Hovli Uy 3D';
     var s = D.s || [];
     var cards = [
-      [s[2], 'Jami buyurtma va arizalar', false], [s[3], 'Bugungi buyurtmalar', true],
-      [s[0], 'Botdagi foydalanuvchilar', false], [s[1], 'Bugun yangi kirganlar', false]
+      [s[4], '🆕 Javob kutayotgan', true], [s[3], 'Bugungi buyurtmalar', false],
+      [s[2], 'Jami buyurtma va arizalar', false], [s[0], 'Botdagi foydalanuvchilar', false]
     ];
     document.getElementById('stats').innerHTML = cards.map(function (c) {
       return '<div class="stat' + (c[2] && c[0] ? ' hot' : '') + '"><b>' + (c[0] || 0) + '</b><span>' + c[1] + '</span></div>';
     }).join('');
     var TYPES = { zakaz: '🏠 Loyiha buyurtmasi', ariza: '📱 Telefon ariza', kadastr: '🏛 Kadastr', order: '📝 Buyurtma' };
-    var orders = (D.o || []).map(function (o) { return { id: o[0], t: o[1], type: o[2], name: o[3], phone: o[4], proj: o[5], uid: o[6] }; });
+    var orders = (D.o || []).map(function (o) { return { id: o[0], t: o[1], type: o[2], name: o[3], phone: o[4], proj: o[5], uid: o[6], st: o[7] || '' }; });
+    var ST = { new: '🆕 Yangi', called: '☎️ Gaplashildi', deal: '✅ Kelishildi', lost: '❌ Rad etdi' };
+    if (D.n > orders.length) document.getElementById('more').textContent = 'Oxirgi ' + orders.length + ' ta ko‘rsatilgan, jami ' + D.n + ' ta. Hammasi: /excel.';
     var filter = 'all', query = '';
     function render() {
       var q = query.toLowerCase();
       var list = orders.filter(function (o) {
+        if (filter === 'new' && o.st !== 'new') return false;
         if (filter === 'zakaz' && o.type !== 'zakaz') return false;
         if (filter === 'ariza' && o.type !== 'ariza') return false;
         if (filter === 'other' && (o.type === 'zakaz' || o.type === 'ariza')) return false;
@@ -105,11 +125,12 @@
       });
       document.getElementById('list').innerHTML = list.length ? list.map(function (o) {
         var tel = (o.phone || '').replace(/[^+\d]/g, '');
-        return '<article class="order ' + esc(o.type) + '">' +
+        return '<article class="order ' + esc(o.type) + ' st-' + esc(o.st) + '">' +
           '<div class="row1"><span class="tag">' + esc(TYPES[o.type] || o.type) + ' · #' + esc(o.id) + '</span><span>' + esc(o.t) + '</span></div>' +
           '<div class="name">' + esc(o.name || 'Ismsiz') + '</div>' +
           (o.proj ? '<div class="proj">🏡 ' + esc(o.proj) + '</div>' : '') +
           '<div class="phone">📞 ' + esc(o.phone || '—') + '</div>' +
+          (ST[o.st] ? '<div class="st">' + ST[o.st] + '</div>' : '') +
           '<div class="acts">' + (tel ? '<a class="call" href="tel:' + esc(tel) + '">Qo‘ng‘iroq qilish</a>' : '') +
           (tel ? '<a class="tg" href="https://t.me/' + esc(tel) + '" data-tg="1">Telegramda yozish</a>' : '') + '</div>' +
           '</article>';
@@ -127,6 +148,7 @@
     });
     document.getElementById('q').addEventListener('input', function (ev) { query = ev.target.value.trim(); render(); });
     render();
+    }
   })();
   </script>
 </body>
